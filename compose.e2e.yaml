@@ -1,0 +1,20 @@
+# Test-only override.  It never changes the production compose file.
+services:
+  worker:
+    environment:
+      FORCE_QWEN_REVIEW: "true"
+  qwen-mock:
+    image: python:3.12-slim
+    environment:
+      QWEN_MOCK_MODE: ${QWEN_MOCK_MODE:-sequence}
+    volumes:
+      - ./tests/e2e:/e2e:ro
+    command: ["python", "/e2e/qwen_mock_server.py"]
+  qwen-worker:
+    environment:
+      QWEN_BASE_URL: http://qwen-mock:8080/v1
+      DASHSCOPE_API_KEY: e2e-test-key
+      FORCE_QWEN_REVIEW: "true"
+    depends_on:
+      qwen-mock:
+        condition: service_started

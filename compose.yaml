@@ -1,0 +1,145 @@
+# MVP 拓扑说明：api 只接收 HTTP；worker 消费 audit_queue；qwen-worker 消费 qwen_queue。
+# 业务文件挂载到 ./data，PostgreSQL/Milvus/MinIO/etcd 使用命名卷。
+x-runtime-environment: &runtime-environment
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  APPLICATION_VERSION: ${APPLICATION_VERSION:-mvp-v1}
+  VIDEO_MAX_DURATION_SECONDS: ${VIDEO_MAX_DURATION_SECONDS:-60}
+  VIDEO_MIN_DURATION_SECONDS: ${VIDEO_MIN_DURATION_SECONDS:-1}
+  VIDEO_MAX_FILE_SIZE_MB: ${VIDEO_MAX_FILE_SIZE_MB:-200}
+  VIDEO_MAX_WIDTH: ${VIDEO_MAX_WIDTH:-3840}
+  VIDEO_MAX_HEIGHT: ${VIDEO_MAX_HEIGHT:-2160}
+  SCENE_DETECTION_THRESHOLD: ${SCENE_DETECTION_THRESHOLD:-27.0}
+  SCENE_DETECTION_MINIMUM_SCENE_LENGTH_FRAMES: ${SCENE_DETECTION_MINIMUM_SCENE_LENGTH_FRAMES:-15}
+  FRAMES_MAXIMUM_IMAGE_WIDTH: ${FRAMES_MAXIMUM_IMAGE_WIDTH:-1280}
+  FRAMES_BLUR_THRESHOLD: ${FRAMES_BLUR_THRESHOLD:-60}
+  FRAMES_PHASH_DISTANCE: ${FRAMES_PHASH_DISTANCE:-6}
+  FRAMES_MAXIMUM_FRAMES: ${FRAMES_MAXIMUM_FRAMES:-12}
+  FRAMES_MINIMUM_FRAMES: ${FRAMES_MINIMUM_FRAMES:-3}
+  CLIP_MODEL_NAME: ${CLIP_MODEL_NAME:-ViT-B-32}
+  CLIP_PRETRAINED: ${CLIP_PRETRAINED:-openai}
+  CLIP_BATCH_SIZE: ${CLIP_BATCH_SIZE:-16}
+  CLIP_DEVICE: ${CLIP_DEVICE:-cpu}
+  CLIP_NORMALIZE: ${CLIP_NORMALIZE:-true}
+  CLIP_MODEL_VERSION: ${CLIP_MODEL_VERSION:-ViT-B-32/openai:preprocess-v1:dim512:application_version=mvp-v1}
+  MILVUS_COLLECTION: ${MILVUS_COLLECTION:-risk_frame_embeddings}
+  MILVUS_METRIC_TYPE: ${MILVUS_METRIC_TYPE:-COSINE}
+  MILVUS_TOP_K: ${MILVUS_TOP_K:-5}
+  MILVUS_SIMILARITY_THRESHOLD: ${MILVUS_SIMILARITY_THRESHOLD:-0.85}
+  MILVUS_STRONG_MATCH_THRESHOLD: ${MILVUS_STRONG_MATCH_THRESHOLD:-0.95}
+  AGGREGATION_MINIMUM_HIT_FRAMES: ${AGGREGATION_MINIMUM_HIT_FRAMES:-2}
+  AGGREGATION_QWEN_TRIGGER_MIN_SCORE: ${AGGREGATION_QWEN_TRIGGER_MIN_SCORE:-0.75}
+  AGGREGATION_QWEN_TRIGGER_MAX_SCORE: ${AGGREGATION_QWEN_TRIGGER_MAX_SCORE:-0.95}
+  AGGREGATION_MAXIMUM_EVIDENCE_FRAMES: ${AGGREGATION_MAXIMUM_EVIDENCE_FRAMES:-3}
+  QWEN_ENABLED: ${QWEN_ENABLED:-true}
+  QWEN_TIMEOUT_SECONDS: ${QWEN_TIMEOUT_SECONDS:-60}
+  QWEN_MAX_RETRIES: ${QWEN_MAX_RETRIES:-3}
+  QWEN_MAX_CONCURRENCY: ${QWEN_MAX_CONCURRENCY:-5}
+  QWEN_MAX_IMAGES: ${QWEN_MAX_IMAGES:-3}
+  QWEN_MAX_OUTPUT_TOKENS: ${QWEN_MAX_OUTPUT_TOKENS:-1000}
+  RISK_LABELS: ${RISK_LABELS:-["赌博","色情低俗","黑产广告","正常"]}
+  QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+  QWEN_MODEL: ${QWEN_MODEL:-qwen3-vl-plus}
+  FORCE_QWEN_REVIEW: ${FORCE_QWEN_REVIEW:-false}
+  DATA_DIR: ${DATA_DIR:-/data/video-audit}
+  STORAGE_UPLOAD_RETENTION_DAYS: ${STORAGE_UPLOAD_RETENTION_DAYS:-3}
+  STORAGE_FRAME_RETENTION_DAYS: ${STORAGE_FRAME_RETENTION_DAYS:-1}
+  STORAGE_EVIDENCE_RETENTION_DAYS: ${STORAGE_EVIDENCE_RETENTION_DAYS:-180}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-CHANGE_ME}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME}
+      POSTGRES_DB: ${POSTGRES_DB:-video_audit}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10}
+  milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.16
+    environment: {ETCD_AUTO_COMPACTION_MODE: revision, ETCD_AUTO_COMPACTION_RETENTION: "1000", ETCD_QUOTA_BACKEND_BYTES: "4294967296"}
+    volumes: [etcddata:/etcd]
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+  milvus-minio:
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-CHANGE_ME}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME}
+    volumes: [miniodata:/minio_data]
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"], interval: 10s, timeout: 5s, retries: 10}
+  milvus-standalone:
+    image: milvusdb/milvus:v2.6.17
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-CHANGE_ME}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-CHANGE_ME}
+    volumes: [milvusdata:/var/lib/milvus]
+    healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"], interval: 10s, timeout: 5s, retries: 20, start_period: 60s}
+    depends_on:
+      milvus-etcd: {condition: service_started}
+      milvus-minio: {condition: service_healthy}
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-CHANGE_ME}:${POSTGRES_PASSWORD:-CHANGE_ME}@postgres:5432/${POSTGRES_DB:-video_audit}
+    depends_on: {postgres: {condition: service_healthy}}
+  init-milvus:
+    build: .
+    command: ["python", "scripts/init_milvus.py"]
+    environment:
+      <<: *runtime-environment
+      MILVUS_URI: http://milvus-standalone:19530
+      CLIP_MODEL_VERSION: ${CLIP_MODEL_VERSION:-ViT-B-32/openai:preprocess-v1:dim512:application_version=mvp-v1}
+    depends_on: {milvus-standalone: {condition: service_healthy}}
+  api:
+    build: .
+    environment:
+      <<: *runtime-environment
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-CHANGE_ME}:${POSTGRES_PASSWORD:-CHANGE_ME}@postgres:5432/${POSTGRES_DB:-video_audit}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_URI: http://milvus-standalone:19530
+    ports: ["8000:8000"]
+    volumes: ["${DATA_DIR_HOST:-./data}:/data/video-audit"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      init-milvus: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  worker:
+    build: .
+    command: ["rq", "worker", "audit_queue"]
+    environment:
+      <<: *runtime-environment
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-CHANGE_ME}:${POSTGRES_PASSWORD:-CHANGE_ME}@postgres:5432/${POSTGRES_DB:-video_audit}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_URI: http://milvus-standalone:19530
+    volumes: ["${DATA_DIR_HOST:-./data}:/data/video-audit"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      init-milvus: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  qwen-worker:
+    build: .
+    command: ["rq", "worker", "qwen_queue"]
+    environment:
+      <<: *runtime-environment
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-CHANGE_ME}:${POSTGRES_PASSWORD:-CHANGE_ME}@postgres:5432/${POSTGRES_DB:-video_audit}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_URI: http://milvus-standalone:19530
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-CHANGE_ME_API_KEY}
+    volumes: ["${DATA_DIR_HOST:-./data}:/data/video-audit"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      init-milvus: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+volumes: {pgdata: {}, etcddata: {}, miniodata: {}, milvusdata: {}}

@@ -1,0 +1,147 @@
+"""应用配置。
+
+默认值严格取自架构设计文档 9.2 节，全部可被环境变量覆盖。
+采用 pydantic-settings 扁平结构：每个字段对应一个环境变量（大写形式），
+连接与密钥类字段使用文档约定的环境变量名。
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from typing import Annotated
+
+from pydantic import AliasChoices, Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """全局配置。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # ---- 应用 ----
+    environment: str = Field(default="development")
+    log_level: str = Field(default="INFO")
+
+    # ---- 数据库 / 缓存 / 向量库 ----
+    database_url: str = Field(
+        default="postgresql+psycopg2://audit:audit@localhost:5432/video_audit"
+    )
+    redis_url: str = Field(default="redis://localhost:6379/0")
+    milvus_uri: str = Field(default="http://localhost:19530")
+
+    # ---- 视频限制 ----
+    video_max_duration_seconds: int = Field(default=60)
+    video_min_duration_seconds: int = Field(default=1)
+    video_max_file_size_mb: int = Field(default=200)
+    video_max_width: int = Field(default=3840)
+    video_max_height: int = Field(default=2160)
+
+    # ---- 场景检测 ----
+    scene_detection_threshold: float = Field(default=27.0)
+    scene_detection_minimum_scene_length_frames: int = Field(default=15)
+
+    # ---- 帧处理 ----
+    frames_maximum_image_width: int = Field(default=1280)
+    frames_blur_threshold: float = Field(default=60.0)
+    frames_phash_distance: int = Field(default=6)
+    frames_maximum_frames: int = Field(default=12)
+    frames_minimum_frames: int = Field(default=3)
+
+    # ---- CLIP ----
+    clip_model_name: str = Field(default="ViT-B-32")
+    clip_pretrained: str = Field(default="openai")
+    clip_batch_size: int = Field(default=16)
+    clip_device: str = Field(default="cpu")
+    clip_normalize: bool = Field(default=True)
+    application_version: str = Field(default="mvp-v1")
+    clip_model_version: str = Field(
+        default="ViT-B-32/openai:preprocess-v1:dim512:application_version=mvp-v1"
+    )
+
+    # ---- Milvus 检索 ----
+    milvus_collection: str = Field(default="risk_frame_embeddings")
+    milvus_metric_type: str = Field(default="COSINE")
+    milvus_top_k: int = Field(default=5)
+    milvus_similarity_threshold: float = Field(default=0.85)
+    milvus_strong_match_threshold: float = Field(default=0.95)
+
+    # ---- 聚合 ----
+    aggregation_minimum_hit_frames: int = Field(default=2)
+    aggregation_qwen_trigger_min_score: float = Field(default=0.75)
+    aggregation_qwen_trigger_max_score: float = Field(default=0.95)
+    aggregation_maximum_evidence_frames: int = Field(default=3)
+
+    # ---- Qwen-VL ----
+    qwen_enabled: bool = Field(default=True)
+    qwen_timeout_seconds: int = Field(default=60)
+    qwen_maximum_retries: int = Field(default=3, validation_alias=AliasChoices("QWEN_MAX_RETRIES", "QWEN_MAXIMUM_RETRIES"))
+    qwen_maximum_concurrency: int = Field(default=5, validation_alias=AliasChoices("QWEN_MAX_CONCURRENCY", "QWEN_MAXIMUM_CONCURRENCY"))
+    qwen_maximum_images: int = Field(default=3, validation_alias=AliasChoices("QWEN_MAX_IMAGES", "QWEN_MAXIMUM_IMAGES"))
+    qwen_maximum_output_tokens: int = Field(default=1000, validation_alias=AliasChoices("QWEN_MAX_OUTPUT_TOKENS", "QWEN_MAXIMUM_OUTPUT_TOKENS"))
+    dashscope_api_key: str = Field(default="")
+    qwen_base_url: str = Field(
+        default="https://dashscope.aliyuncs.com/compatible-mode/v1"
+    )
+    qwen_model: str = Field(default="qwen3-vl-plus")
+    force_qwen_review: bool = Field(default=False)
+    # JSON 数组和逗号分隔字符串均支持；“正常”是合法的非风险结论。
+    risk_labels: Annotated[list[str], NoDecode] = Field(
+        default=["赌博", "色情低俗", "黑产广告", "正常"],
+        validation_alias=AliasChoices("RISK_LABELS", "risk_labels"),
+    )
+
+    @field_validator("risk_labels", mode="before")
+    @classmethod
+    def parse_risk_labels(cls, value: object) -> list[str]:
+        import json
+
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                parsed = [item.strip() for item in value.split(",") if item.strip()]
+            value = parsed
+        if not isinstance(value, list) or not value or any(
+            type(item) is not str or not item.strip() for item in value
+        ):
+            raise ValueError("RISK_LABELS must be a non-empty list of strings")
+        return list(dict.fromkeys(item.strip() for item in value))
+
+    @property
+    def allowed_risk_labels(self) -> frozenset[str]:
+        return frozenset(self.risk_labels)
+
+    @property
+    def qwen_max_retries(self) -> int:
+        return self.qwen_maximum_retries
+
+    @property
+    def qwen_max_concurrency(self) -> int:
+        return self.qwen_maximum_concurrency
+
+    # ---- 文件存储 ----
+    # DATA_DIR 与 STORAGE_DATA_DIR 均可覆盖
+    storage_data_dir: str = Field(
+        default="/data/video-audit",
+        validation_alias=AliasChoices("DATA_DIR", "STORAGE_DATA_DIR"),
+    )
+    storage_upload_retention_days: int = Field(default=3)
+    storage_frame_retention_days: int = Field(default=1)
+    storage_evidence_retention_days: int = Field(default=180)
+
+    @property
+    def data_dir(self) -> str:
+        """数据根目录（storage_data_dir 的便捷别名）。"""
+        return self.storage_data_dir
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """返回单例 Settings。"""
+    return Settings()

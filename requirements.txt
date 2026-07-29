@@ -1,0 +1,24 @@
+# 智能视频审核系统 MVP 依赖（Python 3.12）
+# 注意：torch / torchvision 不在此声明，由 open-clip-torch 自动拉取；
+# Docker 构建时先装 CPU 版本轮子以避免 CUDA 大轮子。
+
+fastapi>=0.115
+uvicorn[standard]
+pydantic>=2.5
+pydantic-settings>=2.0
+sqlalchemy>=2.0.30
+alembic>=1.13
+psycopg2-binary>=2.9.9
+redis>=5.0
+rq>=2.10
+pymilvus>=2.6,<3.0
+open-clip-torch==3.3.0
+opencv-python-headless>=4.8
+scenedetect-headless>=0.7,<0.8
+imagehash>=4.3.1
+pillow>=10.0
+openai>=2.48
+structlog>=24
+python-multipart
+httpx
+pytest
