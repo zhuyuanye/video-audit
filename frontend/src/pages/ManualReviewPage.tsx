@@ -9,6 +9,50 @@ import type { AuditDetail, RiskLabel } from "../types";
 
 type ManualDecision = "risk" | "pass" | "continue";
 
+function audioSnapshot(detail: AuditDetail): {
+  text: string;
+  tone: "pass" | "risk" | "manual" | "processing" | "failed" | "neutral";
+  score: string;
+  label: string;
+  transcript: string;
+} {
+  const audio = detail.audioResult;
+  if (!audio) {
+    return {
+      text: detail.video.hasAudio ? "待审核" : "无音轨",
+      tone: detail.video.hasAudio ? "processing" : "neutral",
+      score: "-",
+      label: "-",
+      transcript: detail.video.hasAudio ? "有音轨，但暂无音频审核记录。" : "视频无音轨。",
+    };
+  }
+  if (audio.status === "completed") {
+    if (audio.risk) {
+      return {
+        text: "音频疑似违规",
+        tone: "risk",
+        score: audio.confidence?.toFixed(2) ?? "-",
+        label: audio.label || "-",
+        transcript: audio.transcript || "暂无可展示转写文本",
+      };
+    }
+    return {
+      text: "音频正常",
+      tone: "pass",
+      score: audio.confidence?.toFixed(2) ?? "-",
+      label: audio.label || "正常",
+      transcript: audio.transcript || "暂无可展示转写文本",
+    };
+  }
+  if (audio.status === "failed") {
+    return { text: "音频失败", tone: "failed", score: "-", label: "-", transcript: audio.reason };
+  }
+  if (audio.needHumanReview) {
+    return { text: "需要人工复核", tone: "manual", score: "-", label: audio.label || "-", transcript: audio.reason };
+  }
+  return { text: "音频未审核", tone: "neutral", score: "-", label: "-", transcript: audio.reason || "ASR 未执行。" };
+}
+
 export function ManualReviewPage() {
   const [detail, setDetail] = useState<AuditDetail | null>(null);
   const [decision, setDecision] = useState<ManualDecision>("risk");
@@ -96,6 +140,7 @@ export function ManualReviewPage() {
       </>
     );
   }
+  const audio = audioSnapshot(detail);
 
   return (
     <div className="manual-page">
@@ -119,6 +164,31 @@ export function ManualReviewPage() {
         </div>
         <p>{detail.finalResult.reason}</p>
       </Card>
+
+      {(detail.video.hasAudio || detail.audioResult) && (
+        <Card title="音频审核快照">
+          <div className="decision-row">
+            <div className="decision-score audio-score">{audio.score}</div>
+            <Badge tone={audio.tone}>{audio.text}</Badge>
+          </div>
+          <div className="toolbar left">
+            <Badge tone="processing">{detail.audioResult?.provider || "audio"}</Badge>
+            <Badge tone="neutral">{detail.audioResult?.status || "waiting"}</Badge>
+            <Badge tone={audio.label === "正常" ? "pass" : "manual"}>{audio.label}</Badge>
+          </div>
+          <p>{detail.audioResult?.reason || audio.transcript}</p>
+          <div className="audio-transcript">{audio.transcript}</div>
+          {detail.audioResult && detail.audioResult.evidenceSegments.length > 0 && (
+            <div className="case-list audio-segments">
+              {detail.audioResult.evidenceSegments.map((segment, index) => (
+                <span key={`${segment.keyword}-${index}`}>
+                  {segment.keyword || "片段"} · {segment.text}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card title="证据与相似案例">
         <div className="review-image-grid">

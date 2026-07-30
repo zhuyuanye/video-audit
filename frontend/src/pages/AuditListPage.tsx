@@ -27,6 +27,23 @@ const statusLabels: Record<TaskStatus, string> = {
   manual_review: "人工复核",
 };
 
+function audioStatusBadge(task: AuditTask): { text: string; tone: "pass" | "risk" | "manual" | "processing" | "failed" | "neutral" } {
+  if (task.hasAudio === false) return { text: "无音轨", tone: "neutral" };
+  if (task.status === "audio_reviewing" || task.currentStep === "audio_review") return { text: "审核中", tone: "processing" };
+  if (task.audioStatus === "completed") {
+    if (task.audioRisk) return { text: "音频违规", tone: "risk" };
+    if (task.audioNeedHumanReview) return { text: "人工复核", tone: "manual" };
+    return { text: "已审核", tone: "pass" };
+  }
+  if (task.audioStatus === "failed") return { text: "失败", tone: "failed" };
+  if (task.audioStatus === "skipped" || task.audioStatus === "disabled") return { text: "未审核", tone: "neutral" };
+  return { text: task.hasAudio ? "待审核" : "-", tone: "neutral" };
+}
+
+function needsAudioReview(task: AuditTask): boolean {
+  return task.hasAudio === true && task.audioStatus !== "completed" && task.status !== "audio_reviewing";
+}
+
 export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [tasks, setTasks] = useState<AuditTask[]>([]);
@@ -69,6 +86,9 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
   const filteredTasks = useMemo(() => {
     return tasks;
   }, [tasks]);
+  const completionRate = summary && summary.totalToday > 0 ? `${Math.round((summary.completed / summary.totalToday) * 100)}%` : "-";
+  const audioCompleted = tasks.filter((task) => task.audioStatus === "completed").length;
+  const audioIncomplete = tasks.filter(needsAudioReview).length;
 
   const openDetail = (taskId: string) => {
     onSelectTask(taskId);
@@ -106,6 +126,18 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
     }
   };
 
+  const retryAudio = async (taskId: string) => {
+    setMessage(null);
+    setError(null);
+    try {
+      await api.retryTaskStep(taskId, "audio_review");
+      setMessage(`任务 ${taskId} 已进入音频补审`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "音频补审失败");
+    }
+  };
+
   if (loading) return <div className="loading">正在加载审核任务...</div>;
   if (!summary) return <div className="loading">{error || "暂无审核任务数据"}</div>;
 
@@ -138,10 +170,11 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
 
       <div className="metric-grid">
         <MetricCard label="今日任务量" value={summary.totalToday} note={`并发处理中 ${summary.processing}`} />
-        <MetricCard label="审核完成" value={summary.completed} note="完成率 75.0%" />
+        <MetricCard label="审核完成" value={summary.completed} note={`完成率 ${completionRate}`} />
         <MetricCard label="疑似违规" value={summary.risk} note="宣传/风尚/低俗/暴恐" />
         <MetricCard label="人工复核" value={summary.manualReview} note="低置信度或证据不足" />
         <MetricCard label="Qwen-VL 调用" value={summary.qwenCalls} note={`平均耗时 ${summary.qwenAverageLatencySeconds}s`} />
+        <MetricCard label="音频审核" value={audioCompleted} note={`未完成 ${audioIncomplete}`} />
       </div>
 
       <Card>
@@ -150,6 +183,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
             状态
             <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | TaskStatus)}>
               <option value="all">全部</option>
+              <option value="audio_reviewing">音频审核</option>
               <option value="reviewing">reviewing</option>
               <option value="completed">completed</option>
               <option value="failed">failed</option>
@@ -202,6 +236,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                 <th>文件名</th>
                 <th>时长</th>
                 <th>任务状态</th>
+                <th>音频审核</th>
                 <th>是否违规</th>
                 <th>违规标签</th>
                 <th>置信度</th>
@@ -221,6 +256,12 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                     <Badge tone={taskStatusTone(task.status)}>{statusLabels[task.status]}</Badge>
                   </td>
                   <td>
+                    {(() => {
+                      const audio = audioStatusBadge(task);
+                      return <Badge tone={audio.tone}>{audio.text}</Badge>;
+                    })()}
+                  </td>
+                  <td>
                     <Badge tone={riskTone(task.risk)}>{task.risk === null ? "-" : task.risk ? "是" : "否"}</Badge>
                   </td>
                   <td>{task.label}</td>
@@ -231,19 +272,26 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                   <td>{task.createdAt}</td>
                   <td>{task.durationMs ? `${Math.round(task.durationMs / 1000)}s` : "-"}</td>
                   <td>
-                    {task.status === "manual_review" ? (
-                      <button type="button" className="link-button" onClick={() => onNavigate("manual-review")}>
-                        复核
-                      </button>
-                    ) : task.status === "failed" ? (
-                      <button type="button" className="link-button" onClick={() => void retryTask(task.taskId)}>
-                        重试
-                      </button>
-                    ) : (
-                      <button type="button" className="link-button" onClick={() => openDetail(task.taskId)}>
-                        查看详情
-                      </button>
-                    )}
+                    <div className="row-actions">
+                      {needsAudioReview(task) && (
+                        <button type="button" className="link-button" onClick={() => void retryAudio(task.taskId)}>
+                          补审音频
+                        </button>
+                      )}
+                      {task.status === "manual_review" ? (
+                        <button type="button" className="link-button" onClick={() => onNavigate("manual-review")}>
+                          复核
+                        </button>
+                      ) : task.status === "failed" ? (
+                        <button type="button" className="link-button" onClick={() => void retryTask(task.taskId)}>
+                          重试
+                        </button>
+                      ) : (
+                        <button type="button" className="link-button" onClick={() => openDetail(task.taskId)}>
+                          查看详情
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

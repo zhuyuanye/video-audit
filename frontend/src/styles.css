@@ -254,7 +254,7 @@ button {
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 16px;
   margin-bottom: 18px;
 }
@@ -402,7 +402,7 @@ textarea {
 }
 
 .audit-table {
-  min-width: 1034px;
+  min-width: 1128px;
 }
 
 .knowledge-table {
@@ -415,6 +415,13 @@ textarea {
   color: var(--brand-strong);
   font-weight: 700;
   padding: 0;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .badge {
@@ -842,7 +849,8 @@ textarea {
   accent-color: var(--brand);
 }
 
-.config-row.editable input {
+.config-row.editable input,
+.config-row.editable select {
   width: 100%;
   min-height: 34px;
   border: 1px solid var(--border);
@@ -851,6 +859,22 @@ textarea {
   padding: 5px 9px;
   font: inherit;
   font-size: 13px;
+}
+
+.config-alert-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.config-alert {
+  border: 1px solid #f1d6a8;
+  border-radius: 6px;
+  background: var(--manual-bg);
+  color: var(--manual);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .label-add-row {

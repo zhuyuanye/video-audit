@@ -7,7 +7,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { api } from "../services/api";
 import type { RiskLabel, SystemConfig } from "../types";
 
-type ConfigSection = "frames" | "vectorSearch" | "qwen";
+type ConfigSection = "frames" | "vectorSearch" | "qwen" | "audio";
 
 export function ConfigPage() {
   const [config, setConfig] = useState<SystemConfig | null>(null);
@@ -98,6 +98,15 @@ export function ConfigPage() {
   if (error && !config) return <div className="loading">{error}</div>;
   if (!config) return <div className="loading">正在加载配置...</div>;
 
+  const audioHealth = config.health.find((item) => item.name === "音频审核");
+  const audioWarnings = [
+    !config.audio.enabled ? "音频审核已关闭：有音轨视频不会进入声音审核。" : null,
+    config.audio.enabled && config.audio.asrProvider === "disabled" ? "ASR Provider 为 disabled：声音审核会被跳过。" : null,
+    config.audio.enabled && config.audio.required && config.audio.asrProvider === "disabled"
+      ? "已开启有音轨必审，但 ASR 未启用；有音轨任务会进入人工复核。"
+      : null,
+  ].filter((item): item is string => Boolean(item));
+
   return (
     <>
       <section className="hero-panel">
@@ -157,6 +166,43 @@ export function ConfigPage() {
             <EditableNumberRow label="最大并发" value={config.qwen.maxConcurrency} min={1} step={1} onChange={(value) => updateNumber("qwen", "maxConcurrency", value)} />
             <EditableNumberRow label="最大图片数" value={config.qwen.maxImages} min={1} max={3} step={1} onChange={(value) => updateNumber("qwen", "maxImages", value)} />
             <EditableCheckboxRow label="force_qwen_review" value={config.qwen.forceQwenReview} onChange={(value) => updateBoolean("qwen", "forceQwenReview", value)} />
+          </Card>
+
+          <Card title="音频审核策略">
+            <ConfigRow label="运行状态" note="来自系统健康检查" value={`${audioHealth?.state ?? "warn"} · ${audioHealth?.detail ?? "audio_queue"}`} />
+            {audioWarnings.length > 0 && (
+              <div className="config-alert-list">
+                {audioWarnings.map((item) => (
+                  <div className="config-alert" key={item}>
+                    {item}
+                  </div>
+                ))}
+              </div>
+            )}
+            <EditableCheckboxRow label="启用音频审核" value={config.audio.enabled} onChange={(value) => updateBoolean("audio", "enabled", value)} />
+            <EditableCheckboxRow label="有音轨必审" value={config.audio.required} onChange={(value) => updateBoolean("audio", "required", value)} />
+            <EditableSelectRow
+              label="ASR Provider"
+              value={config.audio.asrProvider}
+              options={[
+                { label: "qwen_asr", value: "qwen_asr" },
+                { label: "disabled", value: "disabled" },
+              ]}
+              onChange={(value) => updateText("audio", "asrProvider", value)}
+            />
+            <EditableTextRow label="ASR 模型" value={config.audio.asrModel} onChange={(value) => updateText("audio", "asrModel", value)} />
+            <EditableNumberRow label="ASR 超时秒数" value={config.audio.timeoutSeconds} min={1} step={1} onChange={(value) => updateNumber("audio", "timeoutSeconds", value)} />
+            <EditableNumberRow label="ASR 最大重试" value={config.audio.maxRetries} min={0} step={1} onChange={(value) => updateNumber("audio", "maxRetries", value)} />
+            <EditableNumberRow label="音频采样率" value={config.audio.sampleRate} min={8000} step={1000} onChange={(value) => updateNumber("audio", "sampleRate", value)} />
+            <EditableSelectRow
+              label="声道"
+              value={String(config.audio.channels)}
+              options={[
+                { label: "单声道", value: "1" },
+                { label: "双声道", value: "2" },
+              ]}
+              onChange={(value) => updateNumber("audio", "channels", Number(value))}
+            />
           </Card>
 
           <Card title="违规标签维护">
@@ -234,6 +280,34 @@ function EditableTextRow({ label, value, onChange }: { label: string; value: str
         <span>保存到配置草稿</span>
       </div>
       <input value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  );
+}
+
+function EditableSelectRow({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { label: string; value: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="config-row editable">
+      <div>
+        <strong>{label}</strong>
+        <span>保存到配置草稿</span>
+      </div>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }

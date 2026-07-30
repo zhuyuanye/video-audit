@@ -38,6 +38,11 @@ class AuditTaskListItem(BaseModel):
     current_step: str | None = None
     error: str | None = None
     force_qwen_review: bool = False
+    has_audio: bool | None = None
+    audio_status: str | None = None
+    audio_risk: bool | None = None
+    audio_label: str | None = None
+    audio_need_human_review: bool = False
 
 
 class AuditTaskPage(BaseModel):

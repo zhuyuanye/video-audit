@@ -103,6 +103,11 @@ function mapTask(raw: RawTask): AuditTask {
     currentStep: raw.current_step || raw.status,
     error: raw.error ?? null,
     forceQwenReview: raw.force_qwen_review ?? false,
+    hasAudio: raw.has_audio ?? null,
+    audioStatus: raw.audio_status ?? null,
+    audioRisk: raw.audio_risk ?? null,
+    audioLabel: raw.audio_label ? (raw.audio_label as RiskLabel) : null,
+    audioNeedHumanReview: raw.audio_need_human_review ?? false,
   };
 }
 
@@ -541,6 +546,11 @@ interface RawTask {
   current_step: string | null;
   error: string | null;
   force_qwen_review: boolean;
+  has_audio: boolean | null;
+  audio_status: string | null;
+  audio_risk: boolean | null;
+  audio_label: string | null;
+  audio_need_human_review: boolean;
 }
 
 interface RawDashboardSummary {

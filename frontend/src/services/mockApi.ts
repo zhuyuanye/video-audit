@@ -27,6 +27,11 @@ const tasks: AuditTask[] = [
     durationMs: 24000,
     currentStep: "qwen_review",
     forceQwenReview: false,
+    hasAudio: true,
+    audioStatus: "completed",
+    audioRisk: true,
+    audioLabel: "夸大宣传",
+    audioNeedHumanReview: false,
   },
   {
     taskId: "audit_task_002",
@@ -43,6 +48,11 @@ const tasks: AuditTask[] = [
     durationMs: 18000,
     currentStep: "completed",
     forceQwenReview: false,
+    hasAudio: true,
+    audioStatus: "completed",
+    audioRisk: false,
+    audioLabel: "正常",
+    audioNeedHumanReview: false,
   },
   {
     taskId: "audit_task_003",
@@ -59,6 +69,11 @@ const tasks: AuditTask[] = [
     durationMs: 31000,
     currentStep: "completed",
     forceQwenReview: false,
+    hasAudio: true,
+    audioStatus: "completed",
+    audioRisk: false,
+    audioLabel: "正常",
+    audioNeedHumanReview: false,
   },
   {
     taskId: "audit_task_004",
@@ -76,6 +91,11 @@ const tasks: AuditTask[] = [
     currentStep: "manual_review",
     error: "图片过滤后有效关键帧不足；候选标签不一致。",
     forceQwenReview: false,
+    hasAudio: true,
+    audioStatus: "failed",
+    audioRisk: null,
+    audioLabel: null,
+    audioNeedHumanReview: true,
   },
   {
     taskId: "audit_task_005",
@@ -93,6 +113,11 @@ const tasks: AuditTask[] = [
     currentStep: "ffprobe",
     error: "ffprobe 解析失败：视频编码格式无法解析。",
     forceQwenReview: false,
+    hasAudio: null,
+    audioStatus: null,
+    audioRisk: null,
+    audioLabel: null,
+    audioNeedHumanReview: false,
   },
 ];
 
@@ -319,7 +344,7 @@ export const mockApi = {
       },
       audio: {
         enabled: true,
-        required: false,
+        required: true,
         asrProvider: "qwen_asr",
         asrModel: "qwen3-asr-flash",
         timeoutSeconds: 60,
@@ -334,7 +359,7 @@ export const mockApi = {
         { name: "Redis 队列", detail: "audit_queue / audio_queue / qwen_queue", state: "ok" },
         { name: "Milvus", detail: "risk_frame_embeddings", state: "ok" },
         { name: "Qwen-VL", detail: "外部 API 不在 ready 中调用", state: "warn" },
-        { name: "音频审核", detail: "qwen_asr / audio_queue", state: "warn" },
+        { name: "音频审核", detail: "qwen_asr / audio_queue", state: "ok" },
       ],
       draftSavedAt: null,
     };

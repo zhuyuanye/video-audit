@@ -52,6 +52,11 @@ export interface AuditTask {
   currentStep: string;
   error?: string | null;
   forceQwenReview: boolean;
+  hasAudio: boolean | null;
+  audioStatus: string | null;
+  audioRisk: boolean | null;
+  audioLabel: RiskLabel | null;
+  audioNeedHumanReview: boolean;
 }
 
 export interface DashboardSummary {

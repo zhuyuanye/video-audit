@@ -107,7 +107,13 @@ def _duration_ms(task: AuditTask) -> int | None:
     return max(0, int((task.finished_at - task.started_at).total_seconds() * 1000))
 
 
-def _task_item(task: AuditTask, video: AuditVideo, result: AuditResult | None) -> AuditTaskListItem:
+def _task_item(
+    task: AuditTask,
+    video: AuditVideo,
+    result: AuditResult | None,
+    audio: AuditAudio | None = None,
+) -> AuditTaskListItem:
+    audio_skipped = bool(audio and (audio.status in {"skipped", "disabled"} or audio.provider == "disabled"))
     return AuditTaskListItem(
         task_id=task.task_id,
         video_id=task.video_id,
@@ -128,6 +134,11 @@ def _task_item(task: AuditTask, video: AuditVideo, result: AuditResult | None) -
         current_step=task.current_step,
         error=task.error_message,
         force_qwen_review=task.force_qwen_review,
+        has_audio=video.has_audio,
+        audio_status=audio.status if audio else None,
+        audio_risk=None if audio_skipped or audio is None else audio.risk,
+        audio_label=None if audio_skipped or audio is None else audio.label,
+        audio_need_human_review=bool(audio.need_human_review if audio else False),
     )
 
 
@@ -386,7 +397,7 @@ def _task_detail(
     audio: AuditAudio | None = None,
 ) -> AuditTaskDetailResponse:
     return AuditTaskDetailResponse(
-        task=_task_item(task, video, result),
+        task=_task_item(task, video, result, audio),
         video=_video_metadata(video),
         final_result=_result_snapshot(result),
         qwen_result=_qwen_summary(db, task),
@@ -411,15 +422,17 @@ def list_tasks(
     db: Session = Depends(get_db),
 ) -> AuditTaskPage:
     stmt = (
-        select(AuditTask, AuditVideo, AuditResult)
+        select(AuditTask, AuditVideo, AuditResult, AuditAudio)
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
+        .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
     )
     count_stmt = (
         select(func.count(AuditTask.id))
         .select_from(AuditTask)
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
+        .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
     )
     if status_filter:
         stmt = stmt.where(AuditTask.status == status_filter)
@@ -457,7 +470,7 @@ def list_tasks(
     ).all()
     total = db.execute(count_stmt).scalar_one()
     return AuditTaskPage(
-        items=[_task_item(task, video, result) for task, video, result in rows],
+        items=[_task_item(task, video, result, audio) for task, video, result, audio in rows],
         page=page,
         page_size=page_size,
         total=total,

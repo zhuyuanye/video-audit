@@ -14,6 +14,7 @@ from app.main import app
 from app.models import (
     AuditFrame,
     AuditHit,
+    AuditAudio,
     AuditResult,
     AuditTask,
     AuditVideo,
@@ -120,6 +121,26 @@ def test_management_endpoints_return_frontend_contract():
             )
         )
         session.add(ManualReview(video_id=video_id, task_id="task-1", reason="低置信度", status="pending"))
+        session.add(
+            AuditAudio(
+                audio_id="audio-1",
+                video_id=video_id,
+                task_id="task-1",
+                status="completed",
+                provider="qwen_asr",
+                model="qwen3-asr-flash",
+                prompt_version="audio-risk-v1",
+                transcript="这款产品百分百有效。",
+                risk=True,
+                label="夸大宣传",
+                reason="音频转写命中风险关键词：百分百有效",
+                confidence=0.86,
+                need_human_review=False,
+                evidence_segments=[
+                    {"text": "这款产品百分百有效。", "label": "夸大宣传", "keyword": "百分百有效"}
+                ],
+            )
+        )
         session.add(TaskStepLog(task_id="task-1", step="probing", status="completed", duration_ms=1200))
         session.add(QwenCallLog(request_id="req-1", task_id="task-1", video_id=video_id, status="failed", latency_ms=800))
         session.add(KnowledgeSource(source_id="risk-1", source_type="image", label="夸大宣传", status="enabled"))
@@ -128,6 +149,10 @@ def test_management_endpoints_return_frontend_contract():
 
     task_page = client.get("/api/v1/audit/tasks").json()
     assert task_page["items"][0]["task_id"] == "task-1"
+    assert task_page["items"][0]["has_audio"] is True
+    assert task_page["items"][0]["audio_status"] == "completed"
+    assert task_page["items"][0]["audio_risk"] is True
+    assert task_page["items"][0]["audio_label"] == "夸大宣传"
     assert task_page["summary"]["manual_review"] == 1
 
     detail = client.get("/api/v1/audit/tasks/task-1/detail").json()
@@ -138,6 +163,8 @@ def test_management_endpoints_return_frontend_contract():
     pending = client.get("/api/v1/manual-reviews/pending").json()
     assert pending["total"] == 1
     assert pending["items"][0]["task"]["video_id"] == video_id
+    assert pending["items"][0]["audio_result"]["transcript"] == "这款产品百分百有效。"
+    assert pending["items"][0]["audio_result"]["evidence_segments"][0]["keyword"] == "百分百有效"
 
     submit = client.post(
         f"/api/v1/manual-reviews/{video_id}",
