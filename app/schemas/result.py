@@ -53,6 +53,32 @@ class AudioResult(BaseModel):
     evidence_segments: list[AudioEvidenceSegment] | None = None
 
 
+class AdIssue(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    code: str | None = None
+    label: str | None = None
+    level: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    evidence: str | None = None
+
+
+class AdResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    status: str | None = None
+    risk: bool | None = None
+    risk_level: str | None = None
+    label: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    need_human_review: bool = False
+    missing_materials: list[str] | None = None
+    reject_reasons: list[str] | None = None
+    issues: list[AdIssue] | None = None
+
+
 class AuditResultResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -71,4 +97,5 @@ class AuditResultResponse(BaseModel):
     evidence_frames: list[Evidence] | None = None
     similar_cases: list[SimilarCase] | None = None
     audio_result: AudioResult | None = None
+    ad_result: AdResult | None = None
     created_at: datetime | None = None

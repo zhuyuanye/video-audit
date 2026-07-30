@@ -53,6 +53,16 @@ def test_full_compose_upload_qwen_success_and_failure(tmp_path: Path):
             def submit_and_wait(asset: Path):
                 with asset.open("rb") as stream:
                     response = client.post("/api/v1/audit/videos",
+                        data={
+                            "advertiser_id": "adv-e2e",
+                            "product_name": "品牌食品",
+                            "industry_category": "食品",
+                            "landing_page_url": "https://landing.example/e2e",
+                            "target_audience": "成人",
+                            "ad_title": "品牌食品推广",
+                            "qualification_status": "provided",
+                            "pre_review_status": "not_required",
+                        },
                         files={"file": ("e2e.mp4", stream, "video/mp4")})
                 assert response.is_success, response.text
                 payload = response.json()

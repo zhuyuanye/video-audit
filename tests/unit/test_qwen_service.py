@@ -75,6 +75,21 @@ def test_service_uses_injected_label_dictionary_for_prompt_and_validation():
     assert '"自定义"' in client.chat.completions.kwargs["messages"][1]["content"][0]["text"]
 
 
+def test_service_prompt_includes_ad_context_and_audio_transcript():
+    payload = '{"risk":true,"label":"功效收益承诺","reason":"声音承诺收益","confidence":0.9,"need_human_review":false,"evidence":[]}'
+    settings = Settings(_env_file=None)
+    client = FakeClient([payload])
+    QwenService(client=client, settings=settings).review(
+        [jpeg()],
+        ad_context={"product_name": "金融课", "industry_category": "金融"},
+        audio_transcript="保证收益",
+    )
+    prompt = client.chat.completions.kwargs["messages"][1]["content"][0]["text"]
+    assert "广告投放合规审核员" in prompt
+    assert "金融课" in prompt
+    assert "保证收益" in prompt
+
+
 def test_service_retries_invalid_json_and_releases_permit():
     client = FakeClient(["not json", '{"risk":false,"label":"正常","reason":"无","confidence":0.2,"need_human_review":false,"evidence":[]}'])
     redis = FakeRedis()

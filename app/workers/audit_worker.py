@@ -15,7 +15,7 @@ from typing import Any, Iterator
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.models.audit_task import TaskStatus
-from app.repositories import audio_repository, frame_repository, result_repository, task_repository, video_repository
+from app.repositories import ad_repository, audio_repository, frame_repository, result_repository, task_repository, video_repository
 from app.utils.process_utils import detach_stdin
 
 
@@ -375,6 +375,62 @@ def process_audit_task(task_id: str) -> None:
             audio_result = audio_repository.get_by_video_id(session, video.video_id)
             audio_failed = bool(audio_result is not None and audio_result.status == "failed")
 
+            # ad review consumes advertiser/product metadata and the optional
+            # audio transcript before Qwen is considered.
+            ad_result = ad_repository.get_by_video_id(session, video.video_id)
+            if not settings.ad_review_enabled:
+                ad_claim = task_repository.start_step(
+                    session, task_id, "ad_review", {"reason": "disabled"}
+                )
+                if ad_claim.claimed:
+                    ad_result = ad_repository.upsert_ad(
+                        session,
+                        video.video_id,
+                        task_id=task_id,
+                        status="disabled",
+                        risk=None,
+                        risk_level=None,
+                        label=None,
+                        reason="广告审核未启用",
+                        confidence=None,
+                        need_human_review=False,
+                        missing_materials=[],
+                        reject_reasons=[],
+                        issues=[],
+                    )
+                    task_repository.skip_step(session, task_id, "ad_review", {"reason": "disabled"})
+                    session.commit()
+                else:
+                    ad_result = None
+            elif not _step_terminal(session, task_id, "ad_review"):
+                ad_claim = task_repository.start_step(session, task_id, "ad_review")
+                if ad_claim.claimed:
+                    task_repository.update_status(session, task_id, TaskStatus.reviewing, current_step="ad_review")
+                    from app.services.ad_review_service import AdReviewService
+                    reviewed_ad = AdReviewService(settings).review(video, audio_result)
+                    ad_result = ad_repository.upsert_ad(
+                        session,
+                        video.video_id,
+                        task_id=task_id,
+                        status=reviewed_ad.status,
+                        risk=reviewed_ad.risk,
+                        risk_level=reviewed_ad.risk_level,
+                        label=reviewed_ad.label,
+                        reason=reviewed_ad.reason,
+                        confidence=reviewed_ad.confidence,
+                        need_human_review=reviewed_ad.need_human_review,
+                        missing_materials=reviewed_ad.missing_materials,
+                        reject_reasons=reviewed_ad.reject_reasons,
+                        issues=reviewed_ad.issues,
+                    )
+                    task_repository.complete_step(session, task_id, "ad_review")
+                    session.commit()
+                else:
+                    session.commit()
+                    return
+            else:
+                ad_result = ad_repository.get_by_video_id(session, video.video_id)
+
             # reviewing: this worker only decides whether to enqueue Qwen.
             claim = task_repository.start_step(session, task_id, "reviewing")
             if not claim.claimed:
@@ -390,7 +446,11 @@ def process_audit_task(task_id: str) -> None:
                 has_knowledge_hit=bool(candidate)))
             rule_candidate = candidate if candidate and score >= 0.75 else None
             dispatch = task_repository.start_step(session, task_id, "qwen_dispatch")
-            if qwen_needed:
+            ad_blocks_qwen = bool(
+                ad_result is not None
+                and (ad_result.need_human_review or ad_result.risk_level in {"reject", "manual_review"})
+            )
+            if qwen_needed and not ad_blocks_qwen:
                 result_repository.upsert_result(session, video.video_id, task_id=task_id,
                     risk=True, label=candidate.label if candidate else None, reason="待 Qwen 复核",
                     confidence=score, decision_source="vector_rule", need_human_review=True,
@@ -403,9 +463,11 @@ def process_audit_task(task_id: str) -> None:
                         return
                 return
             if dispatch.claimed:
-                task_repository.skip_step(session, task_id, "qwen_dispatch", {"reason": "not required"})
+                reason = "ad_rule_blocked" if qwen_needed and ad_blocks_qwen else "not required"
+                task_repository.skip_step(session, task_id, "qwen_dispatch", {"reason": reason})
             from app.services.decision_service import decide
             decision = decide(vector_rule=rule_candidate, valid_frame_count=len(frames),
+                              ad_result=ad_result,
                               audio_result=audio_result, audio_failed=audio_failed,
                               audio_required=settings.audio_required,
                               evidence_frames=persisted_evidence, similar_cases=persisted_cases)
@@ -417,8 +479,30 @@ def process_audit_task(task_id: str) -> None:
                 max_similarity=candidate.max_similarity if candidate else None,
                 candidate_label=candidate.label if candidate else None,
                 evidence_frames=decision.evidence_frames, similar_cases=decision.similar_cases)
-            task_repository.update_status(session, task_id, TaskStatus.completed, current_step="completed")
-            task_repository.complete_step(session, task_id, "reviewing")
+            if decision.need_human_review:
+                result_repository.create_manual_review(
+                    session,
+                    video.video_id,
+                    task_id=task_id,
+                    reason=decision.reason,
+                    status="pending",
+                )
+                task_repository.fail_step(
+                    session,
+                    task_id,
+                    "reviewing",
+                    detail={"error": "manual review required"},
+                )
+                task_repository.update_status(
+                    session,
+                    task_id,
+                    TaskStatus.manual_review,
+                    current_step="reviewing",
+                    error_message=decision.reason,
+                )
+            else:
+                task_repository.update_status(session, task_id, TaskStatus.completed, current_step="completed")
+                task_repository.complete_step(session, task_id, "reviewing")
             session.commit()
         except Exception as exc:
             session.rollback()

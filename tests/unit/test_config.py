@@ -75,7 +75,30 @@ def test_qwen(clean_settings: Settings) -> None:
     assert clean_settings.auto_knowledge_ingest_enabled is True
     assert clean_settings.auto_knowledge_min_confidence == 0.85
     assert clean_settings.auto_knowledge_require_manual_confirmation is False
-    assert clean_settings.risk_labels == ["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"]
+    assert clean_settings.risk_labels == [
+        "夸大宣传",
+        "资质缺失",
+        "特殊行业前置审查缺失",
+        "禁投行业",
+        "绝对化用语",
+        "功效收益承诺",
+        "价格优惠误导",
+        "广告可识别性不足",
+        "落地页不一致",
+        "违背社会良好风尚",
+        "无科学事实依据",
+        "性感低俗",
+        "暴恐",
+        "正常",
+    ]
+
+
+def test_ad_review_defaults(clean_settings: Settings) -> None:
+    assert clean_settings.ad_review_enabled is True
+    assert clean_settings.ad_required is True
+    assert "医疗" in clean_settings.ad_sensitive_industries
+    assert "电子烟" in clean_settings.ad_prohibited_industries
+    assert "保证收益" in clean_settings.ad_claim_promise_terms
 
 
 def test_risk_labels_support_json_and_csv(monkeypatch) -> None:

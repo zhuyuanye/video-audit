@@ -4,7 +4,24 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictStr, ValidationInfo, field_validator
 
 
-DEFAULT_RISK_LABELS = frozenset(("夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"))
+DEFAULT_RISK_LABELS = frozenset(
+    (
+        "夸大宣传",
+        "资质缺失",
+        "特殊行业前置审查缺失",
+        "禁投行业",
+        "绝对化用语",
+        "功效收益承诺",
+        "价格优惠误导",
+        "广告可识别性不足",
+        "落地页不一致",
+        "违背社会良好风尚",
+        "无科学事实依据",
+        "性感低俗",
+        "暴恐",
+        "正常",
+    )
+)
 
 
 class QwenReviewResult(BaseModel):

@@ -7,7 +7,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { api } from "../services/api";
 import type { RiskLabel, SystemConfig } from "../types";
 
-type ConfigSection = "frames" | "vectorSearch" | "qwen" | "audio";
+type ConfigSection = "frames" | "vectorSearch" | "qwen" | "audio" | "ad";
 
 export function ConfigPage() {
   const [config, setConfig] = useState<SystemConfig | null>(null);
@@ -99,12 +99,18 @@ export function ConfigPage() {
   if (!config) return <div className="loading">正在加载配置...</div>;
 
   const audioHealth = config.health.find((item) => item.name === "音频审核");
+  const adHealth = config.health.find((item) => item.name === "广告审核");
   const audioWarnings = [
     !config.audio.enabled ? "音频审核已关闭：有音轨视频不会进入声音审核。" : null,
     config.audio.enabled && config.audio.asrProvider === "disabled" ? "ASR Provider 为 disabled：声音审核会被跳过。" : null,
     config.audio.enabled && config.audio.required && config.audio.asrProvider === "disabled"
       ? "已开启有音轨必审，但 ASR 未启用；有音轨任务会进入人工复核。"
       : null,
+  ].filter((item): item is string => Boolean(item));
+  const adWarnings = [
+    !config.ad.enabled ? "广告审核已关闭：资质、落地页和广告合规规则不会自动生效。" : null,
+    config.ad.enabled && !config.ad.required ? "广告资料非必填：缺少广告主、商品、行业或落地页不会自动进入人工复核。" : null,
+    config.ad.enabled && config.ad.prohibitedIndustries.length === 0 ? "禁投行业列表为空，硬性拒审规则不可用。" : null,
   ].filter((item): item is string => Boolean(item));
 
   return (
@@ -203,6 +209,27 @@ export function ConfigPage() {
               ]}
               onChange={(value) => updateNumber("audio", "channels", Number(value))}
             />
+          </Card>
+
+          <Card title="广告投放审核策略">
+            <ConfigRow label="运行状态" note="元数据规则在 audit_queue 内执行" value={`${adHealth?.state ?? "warn"} · ${adHealth?.detail ?? "ad_review"}`} />
+            {adWarnings.length > 0 && (
+              <div className="config-alert-list">
+                {adWarnings.map((item) => (
+                  <div className="config-alert" key={item}>
+                    {item}
+                  </div>
+                ))}
+              </div>
+            )}
+            <EditableCheckboxRow label="启用广告审核" value={config.ad.enabled} onChange={(value) => updateBoolean("ad", "enabled", value)} />
+            <EditableCheckboxRow label="广告资料必填" value={config.ad.required} onChange={(value) => updateBoolean("ad", "required", value)} />
+            <ConfigRow label="禁投行业" note="命中后规则拒审" value={config.ad.prohibitedIndustries.join("、")} />
+            <ConfigRow label="敏感行业" note="缺少资质进入人工复核" value={config.ad.sensitiveIndustries.join("、")} />
+            <ConfigRow label="前置审查行业" note="缺少审查证明进入人工复核" value={config.ad.preReviewIndustries.join("、")} />
+            <ConfigRow label="绝对化用语" note="命中后规则拒审" value={config.ad.absoluteTerms.join("、")} />
+            <ConfigRow label="功效收益承诺" note="声音或文案命中后规则拒审" value={config.ad.claimPromiseTerms.join("、")} />
+            <ConfigRow label="价格优惠词" note="命中后进入人工核验" value={config.ad.priceMisleadingTerms.join("、")} />
           </Card>
 
           <Card title="违规标签维护">

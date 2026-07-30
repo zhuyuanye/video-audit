@@ -23,6 +23,16 @@ class AuditVideo(Base):
     file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     file_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # 广告投放业务字段
+    advertiser_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    product_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    industry_category: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    landing_page_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    target_audience: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ad_title: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    qualification_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pre_review_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     # ffprobe 解析字段
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -45,3 +55,4 @@ class AuditVideo(Base):
     frames = relationship("AuditFrame", back_populates="video")
     result = relationship("AuditResult", back_populates="video", uselist=False)
     audio = relationship("AuditAudio", back_populates="video", uselist=False)
+    ad_review = relationship("AuditAd", back_populates="video", uselist=False)

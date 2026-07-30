@@ -43,6 +43,14 @@ def test_upload_commits_then_enqueues_without_audit_service(tmp_path):
             "external_video_id": "biz-1",
             "callback_url": "https://callback.example/audit",
             "force_qwen_review": "true",
+            "advertiser_id": "adv-1",
+            "product_name": "品牌食品",
+            "industry_category": "食品",
+            "landing_page_url": "https://landing.example/food",
+            "target_audience": "成人",
+            "ad_title": "夏季新品推广",
+            "qualification_status": "provided",
+            "pre_review_status": "not_required",
         },
         files={"file": ("clip.mp4", b"video bytes", "video/mp4")},
     )
@@ -56,6 +64,9 @@ def test_upload_commits_then_enqueues_without_audit_service(tmp_path):
         assert task.force_qwen_review is True
         assert video.external_video_id == "biz-1"
         assert video.callback_url == "https://callback.example/audit"
+        assert video.advertiser_id == "adv-1"
+        assert video.product_name == "品牌食品"
+        assert video.landing_page_url == "https://landing.example/food"
         media = client.get(f"/api/v1/audit/videos/{video.video_id}/media")
         assert media.status_code == 200
 

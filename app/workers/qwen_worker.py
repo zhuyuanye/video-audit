@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.models.audit_task import TaskStatus
 from app.models.qwen_call_log import QwenCallLog
-from app.repositories import audio_repository, result_repository, task_repository
+from app.repositories import ad_repository, audio_repository, result_repository, task_repository, video_repository
 from app.services.decision_service import ManualReviewDecision, decide
 
 
@@ -55,6 +55,36 @@ def _write_failure(session: Any, task: Any, reason: str) -> None:
     )
     task_repository.update_status(session, task.task_id, TaskStatus.manual_review,
                                   current_step="reviewing", error_message=reason)
+
+
+def _ad_context(video: Any | None, ad_result: Any | None) -> dict[str, Any]:
+    context: dict[str, Any] = {}
+    if video is not None:
+        for key in (
+            "advertiser_id",
+            "product_name",
+            "industry_category",
+            "landing_page_url",
+            "target_audience",
+            "ad_title",
+            "qualification_status",
+            "pre_review_status",
+        ):
+            value = getattr(video, key, None)
+            if value:
+                context[key] = value
+    if ad_result is not None:
+        context["ad_rule_result"] = {
+            "status": getattr(ad_result, "status", None),
+            "risk": getattr(ad_result, "risk", None),
+            "risk_level": getattr(ad_result, "risk_level", None),
+            "label": getattr(ad_result, "label", None),
+            "reason": getattr(ad_result, "reason", None),
+            "missing_materials": getattr(ad_result, "missing_materials", None),
+            "reject_reasons": getattr(ad_result, "reject_reasons", None),
+            "issues": getattr(ad_result, "issues", None),
+        }
+    return context
 
 
 def process_qwen_review(task_id: str) -> None:
@@ -111,12 +141,17 @@ def process_qwen_review(task_id: str) -> None:
         try:
             from app.services.qwen_service import QwenReviewFailed, QwenService
             service = QwenService(redis_client=redis_client, settings=settings)
+            audio_result = audio_repository.get_by_video_id(session, task.video_id)
+            ad_result = ad_repository.get_by_video_id(session, task.video_id)
+            video = video_repository.get_by_video_id(session, task.video_id)
             reviewed = service.review(paths[: settings.qwen_maximum_images],
                                       candidate_label=stored.candidate_label,
-                                      similar_cases=stored.similar_cases or [])
+                                      similar_cases=stored.similar_cases or [],
+                                      ad_context=_ad_context(video, ad_result),
+                                      audio_transcript=getattr(audio_result, "transcript", None))
             fields = _result_fields(reviewed)
-            audio_result = audio_repository.get_by_video_id(session, task.video_id)
             decision = decide(qwen_result=reviewed,
+                              ad_result=ad_result,
                               audio_result=audio_result,
                               audio_failed=bool(audio_result is not None and audio_result.status == "failed"),
                               audio_required=getattr(settings, "audio_required", False),

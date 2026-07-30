@@ -46,6 +46,69 @@ cp .env.example .env
 
 真实 DashScope Key 只放在本机 `.env` 或密钥管理系统，绝不提交 Git、写入镜像、日志或 HTTP 响应。`.env.example` 只包含安全占位符。
 
+### 当前完整启动命令（本地开发）
+
+下面是当前推荐的完整本地开发启动方式：Docker 只跑中间件，API、三个 worker 和前端在本机运行。第一次启动或依赖变化时先执行依赖安装；后续日常启动可以从 `docker compose up -d` 开始。
+
+```bash
+# 0. 依赖安装（首次或依赖变化时执行）
+.venv/bin/pip install -r requirements.txt
+cd frontend
+npm install
+cd ..
+
+# 1. 启动 Docker 中间件：PostgreSQL / Redis / Milvus / etcd / MinIO
+docker compose up -d
+docker compose ps
+
+# 2. 初始化或升级数据库与 Milvus Collection
+.venv/bin/alembic upgrade head
+.venv/bin/python scripts/init_milvus.py
+```
+
+下面 5 个常驻进程需要分别开 5 个终端保持运行：
+
+```bash
+# 终端 1：FastAPI
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+# 终端 2：主审核队列，包含 ffprobe / 抽帧 / CLIP / Milvus / 聚合 / 广告规则编排
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES .venv/bin/rq worker --url redis://localhost:56379/0 audit_queue < /dev/null
+```
+
+```bash
+# 终端 3：音频审核队列，包含音轨提取 / ASR / 声音文本规则
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES .venv/bin/rq worker --url redis://localhost:56379/0 audio_queue < /dev/null
+```
+
+```bash
+# 终端 4：Qwen-VL 复核队列
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES .venv/bin/rq worker --url redis://localhost:56379/0 qwen_queue < /dev/null
+```
+
+```bash
+# 终端 5：前端
+cd frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+启动后访问：
+
+```bash
+curl -fsS http://localhost:8000/health/live
+curl -fsS http://localhost:8000/health/ready
+open http://127.0.0.1:5173
+```
+
+如果要完整容器化运行 API 和 worker，而不是本机运行进程，使用：
+
+```bash
+docker compose --profile app up -d --build
+docker compose --profile app ps
+```
+
 ## 3. 固定本地开发环境
 
 本项目固定为：**除前端、API、worker、audio-worker、qwen-worker 外，所有中间件都通过 Docker Compose 启动**。不要让本项目连接本机 PostgreSQL、Redis 或本机 Milvus；本机服务只连接下表中的 Docker 暴露端口。
@@ -153,7 +216,11 @@ docker compose down -v
 | `AUDIO_REVIEW_ENABLED` / `AUDIO_REQUIRED` | 音频审核开关、有音轨时是否必须完成音频审核 | `true` / `true` |
 | `AUDIO_ASR_PROVIDER` / `AUDIO_ASR_MODEL` | ASR provider 与模型；默认真正执行 Qwen-ASR，可显式设为 `disabled` 跳过 | `qwen_asr` / `qwen3-asr-flash` |
 | `AUDIO_RISK_KEYWORDS` | 音频转写文本风险关键词字典 | JSON 对象 |
-| `RISK_LABELS` | JSON 数组或逗号分隔标签 | `夸大宣传,违背社会良好风尚,无科学事实依据,性感低俗,暴恐,正常` |
+| `AD_REVIEW_ENABLED` / `AD_REQUIRED` | 广告投放审核开关、广告资料是否必填 | `true` / `true` |
+| `AD_SENSITIVE_INDUSTRIES` / `AD_PRE_REVIEW_INDUSTRIES` | 敏感行业、需要前置审查的行业 | JSON 数组或逗号分隔字符串 |
+| `AD_PROHIBITED_INDUSTRIES` | 禁投行业，命中后规则拒审 | `烟草,电子烟` |
+| `AD_ABSOLUTE_TERMS` / `AD_CLAIM_PROMISE_TERMS` / `AD_PRICE_MISLEADING_TERMS` | 绝对化用语、功效收益承诺、价格优惠核验关键词 | JSON 数组或逗号分隔字符串 |
+| `RISK_LABELS` | JSON 数组或逗号分隔标签 | `夸大宣传,资质缺失,特殊行业前置审查缺失,禁投行业,绝对化用语,功效收益承诺,价格优惠误导,广告可识别性不足,落地页不一致,违背社会良好风尚,无科学事实依据,性感低俗,暴恐,正常` |
 | `CLIP_MODEL_NAME/PRETRAINED` | OpenCLIP 模型 | `ViT-B-32` / `openai` |
 | `CLIP_MODEL_VERSION` | Milvus Collection 绑定的模型版本 | `ViT-B-32/openai:preprocess-v1:dim512:application_version=mvp-v1` |
 | `MILVUS_COLLECTION` | 向量 Collection | `risk_frame_embeddings` |
@@ -171,7 +238,15 @@ API 与普通 `worker` 不接收 `DASHSCOPE_API_KEY`；只有 `audio-worker` 和
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/audit/videos \
-  -F 'file=@sample.mp4'
+  -F 'file=@sample.mp4' \
+  -F 'advertiser_id=adv_001' \
+  -F 'product_name=品牌食品' \
+  -F 'industry_category=食品' \
+  -F 'landing_page_url=https://landing.example/campaign' \
+  -F 'target_audience=成人' \
+  -F 'ad_title=品牌食品推广' \
+  -F 'qualification_status=provided' \
+  -F 'pre_review_status=not_required'
 
 curl http://localhost:8000/api/v1/audit/tasks/<task_id>
 curl http://localhost:8000/api/v1/audit/videos/<video_id>/result

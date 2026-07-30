@@ -106,6 +106,25 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
       : audioReviewed
         ? "pass"
         : "neutral";
+  const adReviewed = detail.adResult?.status === "completed";
+  const adBadgeText = detail.adResult
+    ? detail.adResult.riskLevel === "reject"
+      ? "广告拒审"
+      : detail.adResult.needHumanReview
+        ? "广告需人工"
+        : adReviewed
+          ? "广告通过"
+          : "广告未审核"
+    : "广告未审核";
+  const adBadgeTone = detail.adResult?.riskLevel === "reject"
+    ? "risk"
+    : detail.adResult?.needHumanReview
+      ? "manual"
+      : detail.adResult?.risk
+        ? "risk"
+        : adReviewed
+          ? "pass"
+          : "neutral";
 
   return (
     <>
@@ -155,6 +174,8 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
             <Info label="文件大小" value={`${detail.video.fileSizeMb}MB`} />
             <Info label="外部 ID" value={detail.video.externalVideoId || detail.task.externalVideoId || "-"} />
             <Info label="强制复核" value={detail.task.forceQwenReview ? "是" : "否"} />
+            <Info label="商品/服务" value={detail.video.productName || "-"} />
+            <Info label="行业类目" value={detail.video.industryCategory || "-"} />
           </div>
         </Card>
 
@@ -184,6 +205,47 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
           </div>
         </Card>
       </div>
+
+      <Card title="广告投放审核">
+        <div className="decision-row">
+          <div className="decision-score ad-score">
+            {detail.adResult?.confidence === null || detail.adResult?.confidence === undefined ? "-" : detail.adResult.confidence.toFixed(2)}
+          </div>
+          <Badge tone={adBadgeTone}>{adBadgeText}</Badge>
+        </div>
+        <div className="toolbar left">
+          <Badge tone="processing">{detail.adResult?.status || "waiting"}</Badge>
+          <Badge tone={detail.adResult?.riskLevel === "pass" ? "pass" : detail.adResult?.riskLevel === "reject" ? "risk" : "manual"}>
+            {detail.adResult?.riskLevel || "-"}
+          </Badge>
+          <Badge tone={detail.adResult?.label === "正常" ? "pass" : "manual"}>{detail.adResult?.label || "-"}</Badge>
+        </div>
+        <p>{detail.adResult?.reason || "暂无广告业务审核结果。"}</p>
+        <div className="info-grid">
+          <Info label="广告主 ID" value={detail.video.advertiserId || "-"} />
+          <Info label="广告标题" value={detail.video.adTitle || "-"} />
+          <Info label="投放人群" value={detail.video.targetAudience || "-"} />
+          <Info label="主体/商品资质" value={detail.video.qualificationStatus || "-"} />
+          <Info label="前置审查" value={detail.video.preReviewStatus || "-"} />
+          <Info label="落地页" value={detail.video.landingPageUrl || "-"} />
+        </div>
+        {detail.adResult && (detail.adResult.missingMaterials.length > 0 || detail.adResult.rejectReasons.length > 0) && (
+          <div className="case-list audio-segments">
+            {[...detail.adResult.missingMaterials, ...detail.adResult.rejectReasons].map((item) => (
+              <span key={item}>{item}</span>
+            ))}
+          </div>
+        )}
+        {detail.adResult && detail.adResult.issues.length > 0 && (
+          <div className="case-list audio-segments">
+            {detail.adResult.issues.map((issue, index) => (
+              <span key={`${issue.code}-${index}`}>
+                {issue.label || "-"} · {issue.reason || "-"}
+              </span>
+            ))}
+          </div>
+        )}
+      </Card>
 
       {detail.audioResult && (
         <Card title="音频审核">

@@ -43,6 +43,11 @@ class AuditTaskListItem(BaseModel):
     audio_risk: bool | None = None
     audio_label: str | None = None
     audio_need_human_review: bool = False
+    ad_status: str | None = None
+    ad_risk: bool | None = None
+    ad_label: str | None = None
+    ad_risk_level: str | None = None
+    ad_need_human_review: bool = False
 
 
 class AuditTaskPage(BaseModel):
@@ -63,6 +68,14 @@ class AuditVideoMetadata(BaseModel):
     codec: str | None = None
     file_size_mb: float | None = Field(default=None, ge=0)
     has_audio: bool | None = None
+    advertiser_id: str | None = None
+    product_name: str | None = None
+    industry_category: str | None = None
+    landing_page_url: str | None = None
+    target_audience: str | None = None
+    ad_title: str | None = None
+    qualification_status: str | None = None
+    pre_review_status: str | None = None
 
 
 class FinalResultSnapshot(BaseModel):
@@ -111,6 +124,29 @@ class AudioResultSummary(BaseModel):
     evidence_segments: list[AudioEvidenceSegmentSummary] = Field(default_factory=list)
 
 
+class AdIssueSummary(BaseModel):
+    code: str | None = None
+    label: str | None = None
+    level: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    evidence: str | None = None
+
+
+class AdResultSummary(BaseModel):
+    enabled: bool = True
+    status: str | None = None
+    risk: bool | None = None
+    risk_level: str | None = None
+    label: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    need_human_review: bool = False
+    missing_materials: list[str] = Field(default_factory=list)
+    reject_reasons: list[str] = Field(default_factory=list)
+    issues: list[AdIssueSummary] = Field(default_factory=list)
+
+
 class EvidenceFrameDetail(BaseModel):
     frame_id: int | str
     frame_index: int | None = None
@@ -147,6 +183,7 @@ class AuditTaskDetailResponse(BaseModel):
     final_result: FinalResultSnapshot | None = None
     qwen_result: QwenResultSummary | None = None
     audio_result: AudioResultSummary | None = None
+    ad_result: AdResultSummary | None = None
     evidence_frames: list[EvidenceFrameDetail] = Field(default_factory=list)
     similar_cases: list[SimilarCaseDetail] = Field(default_factory=list)
     aggregation: list[AggregationLabelItem] = Field(default_factory=list)
@@ -207,12 +244,24 @@ class AudioConfigSnapshot(BaseModel):
     channels: int
 
 
+class AdConfigSnapshot(BaseModel):
+    enabled: bool
+    required: bool
+    sensitive_industries: list[str]
+    pre_review_industries: list[str]
+    prohibited_industries: list[str]
+    absolute_terms: list[str]
+    claim_promise_terms: list[str]
+    price_misleading_terms: list[str]
+
+
 class SystemConfigSnapshot(BaseModel):
     video: VideoConfigSnapshot
     frames: FrameConfigSnapshot
     vector_search: VectorSearchConfigSnapshot
     qwen: QwenConfigSnapshot
     audio: AudioConfigSnapshot
+    ad: AdConfigSnapshot
     labels: list[str]
     health: list[SystemHealthItem]
     draft_saved_at: datetime | None = None

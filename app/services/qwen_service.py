@@ -147,21 +147,39 @@ class QwenService:
         self.guard_factory = guard_factory
         self.sleep = sleep
 
-    def _prompt(self, candidate_label: str | None, similar_cases: Iterable[Any]) -> str:
+    def _prompt(
+        self,
+        candidate_label: str | None,
+        similar_cases: Iterable[Any],
+        ad_context: dict[str, Any] | None = None,
+        audio_transcript: str | None = None,
+    ) -> str:
         cases = json.dumps(list(similar_cases), ensure_ascii=False, default=str)
         labels = json.dumps(self.settings.risk_labels, ensure_ascii=False)
+        ad_context_text = json.dumps(ad_context or {}, ensure_ascii=False, default=str)
+        transcript_text = audio_transcript or "无"
         policy = (
             "违规标签判定口径：\n"
             "1. 夸大宣传：出现绝对化、保证性、无法证实或明显夸大的功效、收益、疗效、身份、荣誉、数据等宣传。\n"
-            "2. 违背社会良好风尚：宣扬或美化不尊老爱幼、嫌贫爱富、拜金攀比、歧视弱势、羞辱他人、违背伦理常理等负向价值导向。\n"
-            "3. 无科学事实依据：传播缺少科学或事实依据的负面结论、恐吓性说法、伪科学判断、无根据贬损或误导性风险描述。\n"
-            "4. 性感低俗：包含性暗示、擦边挑逗、低俗裸露、身体部位低俗展示或以低俗方式吸引注意。\n"
-            "5. 暴恐：包含暴力恐怖、血腥残忍、恐怖主义、极端主义、威胁伤害、武器袭击等内容。\n"
+            "2. 资质缺失：广告主、商品服务、行业类目、落地页、主体资质或商品证明不足，无法支持投放前审核。\n"
+            "3. 特殊行业前置审查缺失：医疗、药品、医疗器械、保健食品等特殊行业缺少审查证明或批准文件。\n"
+            "4. 禁投行业：烟草、电子烟等平台禁投或法律禁止发布广告的行业。\n"
+            "5. 绝对化用语：出现国家级、最高级、最佳、全网第一、百分百等绝对化表述。\n"
+            "6. 功效收益承诺：出现包治、根治、保证收益、稳赚、零风险、包过等确定性疗效、收益或效果承诺。\n"
+            "7. 价格优惠误导：价格、赠品、优惠、限时免费等表述缺少条件或可能误导。\n"
+            "8. 广告可识别性不足：素材以测评、分享、新闻、种草等形式发布但广告身份不清晰。\n"
+            "9. 落地页不一致：素材承诺、商品、价格、人群与落地页或广告业务信息明显不一致。\n"
+            "10. 违背社会良好风尚：宣扬或美化不尊老爱幼、嫌贫爱富、拜金攀比、歧视弱势、羞辱他人、违背伦理常理等负向价值导向。\n"
+            "11. 无科学事实依据：传播缺少科学或事实依据的负面结论、恐吓性说法、伪科学判断、无根据贬损或误导性风险描述。\n"
+            "12. 性感低俗：包含性暗示、擦边挑逗、低俗裸露、身体部位低俗展示或以低俗方式吸引注意。\n"
+            "13. 暴恐：包含暴力恐怖、血腥残忍、恐怖主义、极端主义、威胁伤害、武器袭击等内容。\n"
             "若画面或文字命中上述任一口径，应判 risk=true，并选择最主要的一个违规标签；仅在没有这些风险时选择“正常”。\n"
         )
         return (
-            "你是严格的短视频内容审核员。请结合图片、候选标签和历史相似案例进行判断。\n"
+            "你是严格的广告投放合规审核员。请结合图片、广告业务信息、音频转写、候选标签和历史相似案例进行判断。\n"
             f"允许标签（只能选择其一）：{labels}\n{policy}候选标签：{candidate_label or '无'}\n"
+            f"广告业务信息：{ad_context_text}\n"
+            f"音频转写：{transcript_text}\n"
             f"历史相似案例：{cases}\n"
             "必须只输出合法 JSON（不要 Markdown），字段为：risk(bool)、label(string)、"
             "reason(非空 string)、confidence(0到1的 number)、need_human_review(bool)、"
@@ -173,17 +191,19 @@ class QwenService:
         evidence_images: Iterable[str | Path | bytes],
         candidate_label: str | None = None,
         similar_cases: Iterable[Any] = (),
+        ad_context: dict[str, Any] | None = None,
+        audio_transcript: str | None = None,
     ) -> QwenReviewResult:
         images = list(evidence_images)
         if not 1 <= len(images) <= 3:
             raise ValueError("Qwen review requires 1 to 3 evidence images")
         content: list[dict[str, Any]] = [
-            {"type": "text", "text": self._prompt(candidate_label, similar_cases)}
+            {"type": "text", "text": self._prompt(candidate_label, similar_cases, ad_context, audio_transcript)}
         ]
         for image in images:
             content.append({"type": "image_url", "image_url": {"url": _image_data_url(image)}})
         messages = [
-            {"role": "system", "content": "你是严谨、保守的多模态内容安全审核员。"},
+            {"role": "system", "content": "你是严谨、保守的多模态广告合规审核员。"},
             {"role": "user", "content": content},
         ]
         guard = self.guard_factory(self.redis, self.settings.qwen_maximum_concurrency) if self.redis else None

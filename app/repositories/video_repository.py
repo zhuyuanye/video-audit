@@ -18,6 +18,14 @@ def create_video(
     callback_url: str | None = None,
     file_hash: str | None = None,
     file_size: int | None = None,
+    advertiser_id: str | None = None,
+    product_name: str | None = None,
+    industry_category: str | None = None,
+    landing_page_url: str | None = None,
+    target_audience: str | None = None,
+    ad_title: str | None = None,
+    qualification_status: str | None = None,
+    pre_review_status: str | None = None,
     status: str = "pending",
 ) -> AuditVideo:
     """创建视频记录。"""
@@ -29,6 +37,14 @@ def create_video(
         callback_url=callback_url,
         file_hash=file_hash,
         file_size=file_size,
+        advertiser_id=advertiser_id,
+        product_name=product_name,
+        industry_category=industry_category,
+        landing_page_url=landing_page_url,
+        target_audience=target_audience,
+        ad_title=ad_title,
+        qualification_status=qualification_status,
+        pre_review_status=pre_review_status,
         status=status,
     )
     session.add(video)

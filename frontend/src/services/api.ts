@@ -108,6 +108,11 @@ function mapTask(raw: RawTask): AuditTask {
     audioRisk: raw.audio_risk ?? null,
     audioLabel: raw.audio_label ? (raw.audio_label as RiskLabel) : null,
     audioNeedHumanReview: raw.audio_need_human_review ?? false,
+    adStatus: raw.ad_status ?? null,
+    adRisk: raw.ad_risk ?? null,
+    adLabel: raw.ad_label ? (raw.ad_label as RiskLabel) : null,
+    adRiskLevel: raw.ad_risk_level ?? null,
+    adNeedHumanReview: raw.ad_need_human_review ?? false,
   };
 }
 
@@ -160,6 +165,14 @@ function mapDetail(raw: RawAuditDetail): AuditDetail {
       codec: raw.video.codec || "-",
       fileSizeMb: raw.video.file_size_mb ?? 0,
       hasAudio: raw.video.has_audio ?? false,
+      advertiserId: raw.video.advertiser_id ?? null,
+      productName: raw.video.product_name ?? null,
+      industryCategory: raw.video.industry_category ?? null,
+      landingPageUrl: raw.video.landing_page_url ?? null,
+      targetAudience: raw.video.target_audience ?? null,
+      adTitle: raw.video.ad_title ?? null,
+      qualificationStatus: raw.video.qualification_status ?? null,
+      preReviewStatus: raw.video.pre_review_status ?? null,
     },
     finalResult: {
       risk: final?.risk ?? task.risk ?? false,
@@ -201,11 +214,32 @@ function mapDetail(raw: RawAuditDetail): AuditDetail {
           })),
         }
       : null,
+    adResult: raw.ad_result
+      ? {
+          status: raw.ad_result.status || "-",
+          risk: raw.ad_result.risk ?? null,
+          riskLevel: raw.ad_result.risk_level ?? null,
+          label: raw.ad_result.label ? (raw.ad_result.label as RiskLabel) : null,
+          reason: raw.ad_result.reason || "-",
+          confidence: raw.ad_result.confidence ?? null,
+          needHumanReview: raw.ad_result.need_human_review ?? false,
+          missingMaterials: raw.ad_result.missing_materials || [],
+          rejectReasons: raw.ad_result.reject_reasons || [],
+          issues: (raw.ad_result.issues || []).map((issue) => ({
+            code: issue.code || null,
+            label: issue.label ? (issue.label as RiskLabel) : null,
+            level: issue.level || null,
+            reason: issue.reason || null,
+            confidence: issue.confidence ?? null,
+            evidence: issue.evidence || null,
+          })),
+        }
+      : null,
     evidenceFrames,
     similarCases,
     aggregation,
     steps: raw.steps.map((step) => ({
-      name: step.name === "audio_review" ? "audio_review" : asTaskStatus(step.name),
+      name: step.name === "audio_review" || step.name === "ad_review" ? step.name : asTaskStatus(step.name),
       label: step.label,
       state: step.state,
       durationSeconds: step.duration_seconds ?? undefined,
@@ -298,6 +332,16 @@ function mapConfig(raw: RawSystemConfig, health: SystemHealth[] = raw.health): S
       sampleRate: raw.audio.sample_rate,
       channels: raw.audio.channels,
     },
+    ad: {
+      enabled: raw.ad.enabled,
+      required: raw.ad.required,
+      sensitiveIndustries: raw.ad.sensitive_industries,
+      preReviewIndustries: raw.ad.pre_review_industries,
+      prohibitedIndustries: raw.ad.prohibited_industries,
+      absoluteTerms: raw.ad.absolute_terms,
+      claimPromiseTerms: raw.ad.claim_promise_terms,
+      priceMisleadingTerms: raw.ad.price_misleading_terms,
+    },
     labels: raw.labels as RiskLabel[],
     health,
     draftSavedAt: raw.draft_saved_at ?? null,
@@ -357,6 +401,16 @@ function toRawConfig(config: SystemConfig): RawSystemConfig {
       sample_rate: config.audio.sampleRate,
       channels: config.audio.channels,
     },
+    ad: {
+      enabled: config.ad.enabled,
+      required: config.ad.required,
+      sensitive_industries: config.ad.sensitiveIndustries,
+      pre_review_industries: config.ad.preReviewIndustries,
+      prohibited_industries: config.ad.prohibitedIndustries,
+      absolute_terms: config.ad.absoluteTerms,
+      claim_promise_terms: config.ad.claimPromiseTerms,
+      price_misleading_terms: config.ad.priceMisleadingTerms,
+    },
     labels: config.labels,
     health: config.health,
     draft_saved_at: config.draftSavedAt,
@@ -385,6 +439,14 @@ export const api = {
     if (input.externalVideoId) form.append("external_video_id", input.externalVideoId);
     if (input.callbackUrl) form.append("callback_url", input.callbackUrl);
     form.append("force_qwen_review", String(input.forceQwenReview ?? false));
+    if (input.advertiserId) form.append("advertiser_id", input.advertiserId);
+    if (input.productName) form.append("product_name", input.productName);
+    if (input.industryCategory) form.append("industry_category", input.industryCategory);
+    if (input.landingPageUrl) form.append("landing_page_url", input.landingPageUrl);
+    if (input.targetAudience) form.append("target_audience", input.targetAudience);
+    if (input.adTitle) form.append("ad_title", input.adTitle);
+    if (input.qualificationStatus) form.append("qualification_status", input.qualificationStatus);
+    if (input.preReviewStatus) form.append("pre_review_status", input.preReviewStatus);
     const data = await request<RawAccepted>("/api/v1/audit/videos", { method: "POST", body: form });
     return { taskId: data.task_id, videoId: data.video_id, status: data.status };
   },
@@ -505,6 +567,14 @@ interface AuditUploadInput {
   externalVideoId?: string;
   callbackUrl?: string;
   forceQwenReview?: boolean;
+  advertiserId?: string;
+  productName?: string;
+  industryCategory?: string;
+  landingPageUrl?: string;
+  targetAudience?: string;
+  adTitle?: string;
+  qualificationStatus?: string;
+  preReviewStatus?: string;
 }
 
 interface KnowledgeFilters {
@@ -551,6 +621,11 @@ interface RawTask {
   audio_risk: boolean | null;
   audio_label: string | null;
   audio_need_human_review: boolean;
+  ad_status: string | null;
+  ad_risk: boolean | null;
+  ad_label: string | null;
+  ad_risk_level: string | null;
+  ad_need_human_review: boolean;
 }
 
 interface RawDashboardSummary {
@@ -580,6 +655,14 @@ interface RawAuditDetail {
     codec: string | null;
     file_size_mb: number | null;
     has_audio: boolean | null;
+    advertiser_id: string | null;
+    product_name: string | null;
+    industry_category: string | null;
+    landing_page_url: string | null;
+    target_audience: string | null;
+    ad_title: string | null;
+    qualification_status: string | null;
+    pre_review_status: string | null;
   };
   final_result: {
     risk: boolean | null;
@@ -619,6 +702,25 @@ interface RawAuditDetail {
       text: string | null;
       label: string | null;
       keyword: string | null;
+    }>;
+  } | null;
+  ad_result: {
+    status: string | null;
+    risk: boolean | null;
+    risk_level: string | null;
+    label: string | null;
+    reason: string | null;
+    confidence: number | null;
+    need_human_review: boolean;
+    missing_materials: string[];
+    reject_reasons: string[];
+    issues: Array<{
+      code: string | null;
+      label: string | null;
+      level: string | null;
+      reason: string | null;
+      confidence: number | null;
+      evidence: string | null;
     }>;
   } | null;
   evidence_frames: Array<{
@@ -714,6 +816,16 @@ interface RawSystemConfig {
     max_retries: number;
     sample_rate: number;
     channels: number;
+  };
+  ad: {
+    enabled: boolean;
+    required: boolean;
+    sensitive_industries: string[];
+    pre_review_industries: string[];
+    prohibited_industries: string[];
+    absolute_terms: string[];
+    claim_promise_terms: string[];
+    price_misleading_terms: string[];
   };
   labels: string[];
   health: SystemHealth[];

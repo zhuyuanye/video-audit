@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.audit import _task_detail
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
+from app.models.audit_ad import AuditAd
 from app.models.audit_audio import AuditAudio
 from app.models.audit_result import AuditResult, ManualReview
 from app.models.audit_task import AuditTask, TaskStatus
@@ -40,36 +41,38 @@ def list_pending_manual_reviews(
     seen: set[str] = set()
 
     review_rows = db.execute(
-        select(ManualReview, AuditTask, AuditVideo, AuditResult, AuditAudio)
+        select(ManualReview, AuditTask, AuditVideo, AuditResult, AuditAudio, AuditAd)
         .join(AuditVideo, ManualReview.video_id == AuditVideo.video_id)
         .outerjoin(AuditTask, ManualReview.task_id == AuditTask.task_id)
         .outerjoin(AuditResult, AuditResult.video_id == ManualReview.video_id)
         .outerjoin(AuditAudio, AuditAudio.video_id == ManualReview.video_id)
+        .outerjoin(AuditAd, AuditAd.video_id == ManualReview.video_id)
         .where(ManualReview.status == "pending")
         .order_by(ManualReview.created_at.desc())
         .limit(limit)
     ).all()
-    for _, task, video, result, audio in review_rows:
+    for _, task, video, result, audio, ad in review_rows:
         if task is None or video.video_id in seen:
             continue
         seen.add(video.video_id)
-        items.append(_task_detail(db, task, video, result, audio))
+        items.append(_task_detail(db, task, video, result, audio, ad))
 
     if len(items) < limit:
         task_rows = db.execute(
-            select(AuditTask, AuditVideo, AuditResult, AuditAudio)
+            select(AuditTask, AuditVideo, AuditResult, AuditAudio, AuditAd)
             .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
             .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
             .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
+            .outerjoin(AuditAd, AuditAd.video_id == AuditTask.video_id)
             .where(AuditTask.status == TaskStatus.manual_review.value)
             .order_by(AuditTask.updated_at.desc())
             .limit(limit)
         ).all()
-        for task, video, result, audio in task_rows:
+        for task, video, result, audio, ad in task_rows:
             if video.video_id in seen:
                 continue
             seen.add(video.video_id)
-            items.append(_task_detail(db, task, video, result, audio))
+            items.append(_task_detail(db, task, video, result, audio, ad))
             if len(items) >= limit:
                 break
 

@@ -36,6 +36,8 @@ def test_qwen_worker_injects_redis_and_completes(monkeypatch):
     monkeypatch.setattr(qwen_worker.result_repository, "get_by_video_id", lambda s, v: stored)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda s, v: None)
     monkeypatch.setattr(qwen_worker.audio_repository, "get_by_video_id", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.ad_repository, "get_by_video_id", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.video_repository, "get_by_video_id", lambda s, v: None)
     upserted = {}
     monkeypatch.setattr(qwen_worker.result_repository, "upsert_result",
                         lambda *a, **kw: upserted.update(kw))
@@ -78,6 +80,8 @@ def test_qwen_worker_auto_ingests_high_confidence_risk(monkeypatch):
     monkeypatch.setattr(qwen_worker.result_repository, "get_by_video_id", lambda s, v: stored)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda s, v: None)
     monkeypatch.setattr(qwen_worker.audio_repository, "get_by_video_id", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.ad_repository, "get_by_video_id", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.video_repository, "get_by_video_id", lambda s, v: None)
     monkeypatch.setattr(qwen_worker.result_repository, "upsert_result", lambda *a, **kw: None)
     monkeypatch.setattr(qwen_worker.task_repository, "update_status", lambda *a, **kw: None)
     monkeypatch.setattr(qwen_worker.task_repository, "complete_step", lambda *a, **kw: None)
@@ -116,6 +120,8 @@ def test_duplicate_qwen_job_does_not_call_external(monkeypatch):
     monkeypatch.setattr(qwen_worker, "get_redis", lambda: object())
     monkeypatch.setattr(qwen_worker.task_repository, "get_by_task_id", lambda *args: task)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda *args: None)
+    monkeypatch.setattr(qwen_worker.ad_repository, "get_by_video_id", lambda *args: None)
+    monkeypatch.setattr(qwen_worker.video_repository, "get_by_video_id", lambda *args: None)
     monkeypatch.setattr(qwen_worker.task_repository, "start_step",
                         lambda *args, **kwargs: SimpleNamespace(claimed=False))
     monkeypatch.setattr(qwen_worker, "get_settings", lambda: SimpleNamespace())
@@ -144,6 +150,8 @@ def test_completed_manual_normal_overrides_qwen(monkeypatch):
     monkeypatch.setattr(qwen_worker.result_repository, "get_by_video_id", lambda *args: stored)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda *args: manual)
     monkeypatch.setattr(qwen_worker.result_repository, "upsert_result", lambda *args, **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(qwen_worker.ad_repository, "get_by_video_id", lambda *args: None)
+    monkeypatch.setattr(qwen_worker.video_repository, "get_by_video_id", lambda *args: None)
     qwen_worker.process_qwen_review("t")
     assert captured["risk"] is False and captured["label"] == "正常"
     assert captured["need_human_review"] is False

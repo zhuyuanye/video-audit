@@ -53,6 +53,44 @@ function audioSnapshot(detail: AuditDetail): {
   return { text: "音频未审核", tone: "neutral", score: "-", label: "-", transcript: audio.reason || "ASR 未执行。" };
 }
 
+function adSnapshot(detail: AuditDetail): {
+  text: string;
+  tone: "pass" | "risk" | "manual" | "processing" | "failed" | "neutral";
+  score: string;
+  label: string;
+  reason: string;
+} {
+  const ad = detail.adResult;
+  if (!ad) {
+    return { text: "广告待审核", tone: "processing", score: "-", label: "-", reason: "暂无广告审核记录。" };
+  }
+  if (ad.riskLevel === "reject") {
+    return {
+      text: "广告拒审",
+      tone: "risk",
+      score: ad.confidence?.toFixed(2) ?? "-",
+      label: ad.label || "-",
+      reason: ad.reason,
+    };
+  }
+  if (ad.needHumanReview) {
+    return {
+      text: "广告需人工",
+      tone: "manual",
+      score: ad.confidence?.toFixed(2) ?? "-",
+      label: ad.label || "-",
+      reason: ad.reason,
+    };
+  }
+  return {
+    text: ad.risk ? "广告疑似风险" : "广告通过",
+    tone: ad.risk ? "risk" : "pass",
+    score: ad.confidence?.toFixed(2) ?? "-",
+    label: ad.label || "正常",
+    reason: ad.reason,
+  };
+}
+
 export function ManualReviewPage() {
   const [detail, setDetail] = useState<AuditDetail | null>(null);
   const [decision, setDecision] = useState<ManualDecision>("risk");
@@ -141,6 +179,7 @@ export function ManualReviewPage() {
     );
   }
   const audio = audioSnapshot(detail);
+  const ad = adSnapshot(detail);
 
   return (
     <div className="manual-page">
@@ -163,6 +202,36 @@ export function ManualReviewPage() {
           </Badge>
         </div>
         <p>{detail.finalResult.reason}</p>
+      </Card>
+
+      <Card title="广告审核快照">
+        <div className="decision-row">
+          <div className="decision-score ad-score">{ad.score}</div>
+          <Badge tone={ad.tone}>{ad.text}</Badge>
+        </div>
+        <div className="toolbar left">
+          <Badge tone="processing">{detail.adResult?.status || "waiting"}</Badge>
+          <Badge tone={ad.label === "正常" ? "pass" : "manual"}>{ad.label}</Badge>
+          <Badge tone={detail.adResult?.riskLevel === "reject" ? "risk" : detail.adResult?.riskLevel === "pass" ? "pass" : "manual"}>
+            {detail.adResult?.riskLevel || "-"}
+          </Badge>
+        </div>
+        <p>{ad.reason}</p>
+        <div className="info-grid compact">
+          <Info label="广告主" value={detail.video.advertiserId || "-"} />
+          <Info label="商品/服务" value={detail.video.productName || "-"} />
+          <Info label="行业" value={detail.video.industryCategory || "-"} />
+          <Info label="落地页" value={detail.video.landingPageUrl || "-"} />
+        </div>
+        {detail.adResult && detail.adResult.issues.length > 0 && (
+          <div className="case-list audio-segments">
+            {detail.adResult.issues.map((issue, index) => (
+              <span key={`${issue.code}-${index}`}>
+                {issue.label || "-"} · {issue.reason || "-"}
+              </span>
+            ))}
+          </div>
+        )}
       </Card>
 
       {(detail.video.hasAudio || detail.audioResult) && (
@@ -263,6 +332,15 @@ export function ManualReviewPage() {
       </div>
       {error && <div className="status-message error">{error}</div>}
       {message && <div className="toast">{message}</div>}
+    </div>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="info-item">
+      <span>{label}</span>
+      <strong>{value}</strong>
     </div>
   );
 }

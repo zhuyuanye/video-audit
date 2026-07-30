@@ -24,6 +24,9 @@ def test_metadata_idempotency_and_foreign_keys() -> None:
     assert "audit_audio" in Base.metadata.tables
     assert any(c.name == "uq_audit_audio_video" for c in Base.metadata.tables["audit_audio"].constraints)
     assert "audio_call_log" in Base.metadata.tables
+    assert "audit_ad" in Base.metadata.tables
+    assert any(c.name == "uq_audit_ad_video" for c in Base.metadata.tables["audit_ad"].constraints)
+    assert "advertiser_id" in Base.metadata.tables["audit_video"].c
     assert isinstance(Base.metadata.tables["audit_hit"].c.milvus_id.type, BigInteger)
     assert Base.metadata.tables["audit_result"].c.task_id.foreign_keys
     assert "reviewed_risk" in Base.metadata.tables["manual_review"].c

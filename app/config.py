@@ -120,9 +120,52 @@ class Settings(BaseSettings):
         },
         validation_alias=AliasChoices("AUDIO_RISK_KEYWORDS", "audio_risk_keywords"),
     )
+
+    # ---- 广告投放审核 ----
+    ad_review_enabled: bool = Field(default=True)
+    ad_required: bool = Field(default=True)
+    ad_sensitive_industries: Annotated[list[str], NoDecode] = Field(
+        default=["医疗", "药品", "医疗器械", "保健食品", "特殊医学用途配方食品", "金融", "教育培训", "房地产", "招商加盟", "酒类", "化妆品"],
+        validation_alias=AliasChoices("AD_SENSITIVE_INDUSTRIES", "ad_sensitive_industries"),
+    )
+    ad_pre_review_industries: Annotated[list[str], NoDecode] = Field(
+        default=["医疗", "药品", "医疗器械", "保健食品", "特殊医学用途配方食品"],
+        validation_alias=AliasChoices("AD_PRE_REVIEW_INDUSTRIES", "ad_pre_review_industries"),
+    )
+    ad_prohibited_industries: Annotated[list[str], NoDecode] = Field(
+        default=["烟草", "电子烟"],
+        validation_alias=AliasChoices("AD_PROHIBITED_INDUSTRIES", "ad_prohibited_industries"),
+    )
+    ad_absolute_terms: Annotated[list[str], NoDecode] = Field(
+        default=["国家级", "最高级", "最佳", "全网第一", "第一品牌", "最低价", "永久", "绝对", "百分百", "100%"],
+        validation_alias=AliasChoices("AD_ABSOLUTE_TERMS", "ad_absolute_terms"),
+    )
+    ad_claim_promise_terms: Annotated[list[str], NoDecode] = Field(
+        default=["包治", "根治", "保证收益", "稳赚", "必赚", "零风险", "无风险", "包过", "没有副作用"],
+        validation_alias=AliasChoices("AD_CLAIM_PROMISE_TERMS", "ad_claim_promise_terms"),
+    )
+    ad_price_misleading_terms: Annotated[list[str], NoDecode] = Field(
+        default=["全网最低", "史低", "0元购", "免费领取", "限时免费", "买一送十"],
+        validation_alias=AliasChoices("AD_PRICE_MISLEADING_TERMS", "ad_price_misleading_terms"),
+    )
     # JSON 数组和逗号分隔字符串均支持；“正常”是合法的非风险结论。
     risk_labels: Annotated[list[str], NoDecode] = Field(
-        default=["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"],
+        default=[
+            "夸大宣传",
+            "资质缺失",
+            "特殊行业前置审查缺失",
+            "禁投行业",
+            "绝对化用语",
+            "功效收益承诺",
+            "价格优惠误导",
+            "广告可识别性不足",
+            "落地页不一致",
+            "违背社会良好风尚",
+            "无科学事实依据",
+            "性感低俗",
+            "暴恐",
+            "正常",
+        ],
         validation_alias=AliasChoices("RISK_LABELS", "risk_labels"),
     )
 
@@ -142,6 +185,29 @@ class Settings(BaseSettings):
         ):
             raise ValueError("RISK_LABELS must be a non-empty list of strings")
         return list(dict.fromkeys(item.strip() for item in value))
+
+    @field_validator(
+        "ad_sensitive_industries",
+        "ad_pre_review_industries",
+        "ad_prohibited_industries",
+        "ad_absolute_terms",
+        "ad_claim_promise_terms",
+        "ad_price_misleading_terms",
+        mode="before",
+    )
+    @classmethod
+    def parse_string_list(cls, value: object) -> list[str]:
+        import json
+
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                parsed = [item.strip() for item in value.split(",") if item.strip()]
+            value = parsed
+        if not isinstance(value, list):
+            raise ValueError("value must be a list of strings")
+        return list(dict.fromkeys(str(item).strip() for item in value if str(item).strip()))
 
     @field_validator("audio_asr_provider")
     @classmethod

@@ -20,6 +20,7 @@ export type TaskStatus =
 
 export type DecisionSource =
   | "vector_rule"
+  | "ad_rule"
   | "audio_rule"
   | "qwen_vl"
   | "manual_review"
@@ -28,6 +29,14 @@ export type DecisionSource =
 
 export type RiskLabel =
   | "夸大宣传"
+  | "资质缺失"
+  | "特殊行业前置审查缺失"
+  | "禁投行业"
+  | "绝对化用语"
+  | "功效收益承诺"
+  | "价格优惠误导"
+  | "广告可识别性不足"
+  | "落地页不一致"
   | "违背社会良好风尚"
   | "无科学事实依据"
   | "性感低俗"
@@ -57,6 +66,11 @@ export interface AuditTask {
   audioRisk: boolean | null;
   audioLabel: RiskLabel | null;
   audioNeedHumanReview: boolean;
+  adStatus: string | null;
+  adRisk: boolean | null;
+  adLabel: RiskLabel | null;
+  adRiskLevel: string | null;
+  adNeedHumanReview: boolean;
 }
 
 export interface DashboardSummary {
@@ -94,7 +108,7 @@ export interface AggregationLabel {
 }
 
 export interface TaskStep {
-  name: TaskStatus | "audio_review";
+  name: TaskStatus | "audio_review" | "ad_review";
   label: string;
   state: "done" | "current" | "waiting" | "failed";
   durationSeconds?: number;
@@ -122,6 +136,28 @@ export interface AudioResult {
   evidenceSegments: AudioEvidenceSegment[];
 }
 
+export interface AdIssue {
+  code: string | null;
+  label: RiskLabel | null;
+  level: string | null;
+  reason: string | null;
+  confidence: number | null;
+  evidence: string | null;
+}
+
+export interface AdResult {
+  status: string;
+  risk: boolean | null;
+  riskLevel: string | null;
+  label: RiskLabel | null;
+  reason: string;
+  confidence: number | null;
+  needHumanReview: boolean;
+  missingMaterials: string[];
+  rejectReasons: string[];
+  issues: AdIssue[];
+}
+
 export interface AuditDetail {
   task: AuditTask;
   video: {
@@ -134,6 +170,14 @@ export interface AuditDetail {
     codec: string;
     fileSizeMb: number;
     hasAudio: boolean;
+    advertiserId: string | null;
+    productName: string | null;
+    industryCategory: string | null;
+    landingPageUrl: string | null;
+    targetAudience: string | null;
+    adTitle: string | null;
+    qualificationStatus: string | null;
+    preReviewStatus: string | null;
   };
   finalResult: {
     risk: boolean;
@@ -155,6 +199,7 @@ export interface AuditDetail {
     evidence: string[];
   };
   audioResult: AudioResult | null;
+  adResult: AdResult | null;
   evidenceFrames: EvidenceFrame[];
   similarCases: SimilarCase[];
   aggregation: AggregationLabel[];
@@ -243,6 +288,16 @@ export interface SystemConfig {
     maxRetries: number;
     sampleRate: number;
     channels: number;
+  };
+  ad: {
+    enabled: boolean;
+    required: boolean;
+    sensitiveIndustries: string[];
+    preReviewIndustries: string[];
+    prohibitedIndustries: string[];
+    absoluteTerms: string[];
+    claimPromiseTerms: string[];
+    priceMisleadingTerms: string[];
   };
   labels: RiskLabel[];
   health: SystemHealth[];

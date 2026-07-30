@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
+from app.models.audit_ad import AuditAd
 from app.models.audit_audio import AuditAudio
 from app.models.audit_frame import AuditFrame, AuditHit
 from app.models.audit_result import AuditResult
@@ -27,6 +28,8 @@ from app.repositories import task_repository
 from app.schemas.audit import AuditAccepted, AuditTaskResponse, RetryAccepted
 from app.schemas.management import (
     AggregationLabelItem,
+    AdIssueSummary,
+    AdResultSummary,
     AudioEvidenceSegmentSummary,
     AudioResultSummary,
     AuditTaskDetailResponse,
@@ -64,6 +67,7 @@ _STEP_ORDER = [
     TaskStatus.searching.value,
     TaskStatus.aggregating.value,
     "audio_review",
+    "ad_review",
     TaskStatus.reviewing.value,
     TaskStatus.completed.value,
 ]
@@ -76,6 +80,7 @@ _RETRY_STEP_ORDER = [
     "qwen_input",
     "audio_dispatch",
     "audio_review",
+    "ad_review",
     "qwen_dispatch",
     TaskStatus.reviewing.value,
     "qwen_review",
@@ -88,6 +93,7 @@ _STEP_LABELS = {
     TaskStatus.searching.value: "Milvus 检索",
     TaskStatus.aggregating.value: "帧级聚合",
     "audio_review": "音频审核",
+    "ad_review": "广告业务审核",
     TaskStatus.reviewing.value: "Qwen-VL 复核",
     TaskStatus.completed.value: "结果生成",
 }
@@ -112,8 +118,10 @@ def _task_item(
     video: AuditVideo,
     result: AuditResult | None,
     audio: AuditAudio | None = None,
+    ad: AuditAd | None = None,
 ) -> AuditTaskListItem:
     audio_skipped = bool(audio and (audio.status in {"skipped", "disabled"} or audio.provider == "disabled"))
+    ad_skipped = bool(ad and ad.status in {"skipped", "disabled"})
     return AuditTaskListItem(
         task_id=task.task_id,
         video_id=task.video_id,
@@ -139,6 +147,11 @@ def _task_item(
         audio_risk=None if audio_skipped or audio is None else audio.risk,
         audio_label=None if audio_skipped or audio is None else audio.label,
         audio_need_human_review=bool(audio.need_human_review if audio else False),
+        ad_status=ad.status if ad else None,
+        ad_risk=None if ad_skipped or ad is None else ad.risk,
+        ad_label=None if ad_skipped or ad is None else ad.label,
+        ad_risk_level=None if ad_skipped or ad is None else ad.risk_level,
+        ad_need_human_review=bool(ad.need_human_review if ad else False),
     )
 
 
@@ -199,6 +212,14 @@ def _video_metadata(video: AuditVideo) -> AuditVideoMetadata:
         codec=video.codec,
         file_size_mb=round(video.file_size / 1024 / 1024, 2) if video.file_size else None,
         has_audio=video.has_audio,
+        advertiser_id=video.advertiser_id,
+        product_name=video.product_name,
+        industry_category=video.industry_category,
+        landing_page_url=video.landing_page_url,
+        target_audience=video.target_audience,
+        ad_title=video.ad_title,
+        qualification_status=video.qualification_status,
+        pre_review_status=video.pre_review_status,
     )
 
 
@@ -389,19 +410,54 @@ def _audio_summary(audio: AuditAudio | None) -> AudioResultSummary | None:
     )
 
 
+def _ad_summary(ad: AuditAd | None) -> AdResultSummary | None:
+    if ad is None:
+        return None
+    skipped = ad.status in {"skipped", "disabled"}
+    issues: list[AdIssueSummary] = []
+    if isinstance(ad.issues, list):
+        for item in ad.issues:
+            if not isinstance(item, dict):
+                continue
+            issues.append(
+                AdIssueSummary(
+                    code=item.get("code"),
+                    label=item.get("label"),
+                    level=item.get("level"),
+                    reason=item.get("reason"),
+                    confidence=item.get("confidence"),
+                    evidence=item.get("evidence"),
+                )
+            )
+    return AdResultSummary(
+        status=ad.status,
+        risk=None if skipped else ad.risk,
+        risk_level=None if skipped else ad.risk_level,
+        label=None if skipped else ad.label,
+        reason=ad.reason,
+        confidence=None if skipped else ad.confidence,
+        need_human_review=ad.need_human_review,
+        missing_materials=[str(item) for item in ad.missing_materials or []],
+        reject_reasons=[str(item) for item in ad.reject_reasons or []],
+        issues=issues,
+    )
+
+
 def _task_detail(
     db: Session,
     task: AuditTask,
     video: AuditVideo,
     result: AuditResult | None,
     audio: AuditAudio | None = None,
+    ad: AuditAd | None = None,
 ) -> AuditTaskDetailResponse:
     return AuditTaskDetailResponse(
-        task=_task_item(task, video, result, audio),
+        task=_task_item(task, video, result, audio, ad),
         video=_video_metadata(video),
         final_result=_result_snapshot(result),
         qwen_result=_qwen_summary(db, task),
         audio_result=_audio_summary(audio),
+        ad_result=_ad_summary(ad),
         evidence_frames=_evidence_frames(db, video.video_id, result),
         similar_cases=_similar_cases(result),
         aggregation=_aggregation(db, video.video_id, result),
@@ -422,10 +478,11 @@ def list_tasks(
     db: Session = Depends(get_db),
 ) -> AuditTaskPage:
     stmt = (
-        select(AuditTask, AuditVideo, AuditResult, AuditAudio)
+        select(AuditTask, AuditVideo, AuditResult, AuditAudio, AuditAd)
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
         .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
+        .outerjoin(AuditAd, AuditAd.video_id == AuditTask.video_id)
     )
     count_stmt = (
         select(func.count(AuditTask.id))
@@ -433,6 +490,7 @@ def list_tasks(
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
         .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
+        .outerjoin(AuditAd, AuditAd.video_id == AuditTask.video_id)
     )
     if status_filter:
         stmt = stmt.where(AuditTask.status == status_filter)
@@ -470,7 +528,7 @@ def list_tasks(
     ).all()
     total = db.execute(count_stmt).scalar_one()
     return AuditTaskPage(
-        items=[_task_item(task, video, result, audio) for task, video, result, audio in rows],
+        items=[_task_item(task, video, result, audio, ad) for task, video, result, audio, ad in rows],
         page=page,
         page_size=page_size,
         total=total,
@@ -481,16 +539,17 @@ def list_tasks(
 @router.get("/tasks/{task_id}/detail", response_model=AuditTaskDetailResponse)
 def get_task_detail(task_id: str, db: Session = Depends(get_db)) -> AuditTaskDetailResponse:
     row = db.execute(
-        select(AuditTask, AuditVideo, AuditResult, AuditAudio)
+        select(AuditTask, AuditVideo, AuditResult, AuditAudio, AuditAd)
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
         .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
+        .outerjoin(AuditAd, AuditAd.video_id == AuditTask.video_id)
         .where(AuditTask.task_id == task_id)
     ).first()
     if row is None:
         raise HTTPException(404, "task not found")
-    task, video, result, audio = row
-    return _task_detail(db, task, video, result, audio)
+    task, video, result, audio, ad = row
+    return _task_detail(db, task, video, result, audio, ad)
 
 
 @router.post("/videos", response_model=AuditAccepted, status_code=status.HTTP_202_ACCEPTED)
@@ -499,6 +558,14 @@ def upload_video(
     external_video_id: Annotated[str | None, Form(max_length=128)] = None,
     callback_url: Annotated[str | None, Form(max_length=2048)] = None,
     force_qwen_review: Annotated[bool, Form()] = False,
+    advertiser_id: Annotated[str | None, Form(max_length=128)] = None,
+    product_name: Annotated[str | None, Form(max_length=256)] = None,
+    industry_category: Annotated[str | None, Form(max_length=128)] = None,
+    landing_page_url: Annotated[str | None, Form(max_length=2048)] = None,
+    target_audience: Annotated[str | None, Form(max_length=128)] = None,
+    ad_title: Annotated[str | None, Form(max_length=256)] = None,
+    qualification_status: Annotated[str | None, Form(max_length=32)] = None,
+    pre_review_status: Annotated[str | None, Form(max_length=32)] = None,
     db: Session = Depends(get_db),
     redis=Depends(get_redis),
 ) -> AuditAccepted:
@@ -511,6 +578,10 @@ def upload_video(
         parsed = urlparse(callback_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise HTTPException(422, "callback_url must be an http(s) URL")
+    if landing_page_url:
+        parsed = urlparse(landing_page_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise HTTPException(422, "landing_page_url must be an http(s) URL")
     video_id, task_id = uuid.uuid4().hex, uuid.uuid4().hex
     target = get_subdir(settings.storage_data_dir, "uploads") / generate_safe_filename(extension)
     max_bytes = settings.video_max_file_size_mb * 1024 * 1024
@@ -529,7 +600,12 @@ def upload_video(
         video = AuditVideo(video_id=video_id, external_video_id=external_video_id,
                            callback_url=callback_url, original_filename=original,
                            stored_path=str(target), file_hash=digest.hexdigest(), file_size=size,
-                           status=TaskStatus.pending.value)
+                           status=TaskStatus.pending.value,
+                           advertiser_id=advertiser_id, product_name=product_name,
+                           industry_category=industry_category, landing_page_url=landing_page_url,
+                           target_audience=target_audience, ad_title=ad_title,
+                           qualification_status=qualification_status,
+                           pre_review_status=pre_review_status)
         task = AuditTask(task_id=task_id, video_id=video_id, status=TaskStatus.pending.value,
                          progress=0, force_qwen_review=force_qwen_review)
         db.add_all([video, task])
@@ -574,6 +650,7 @@ def retry_task(task_id: str, db: Session = Depends(get_db), redis=Depends(get_re
             "reviewing", "qwen", "qwen_dispatch", "qwen_review", "qwen_dispatching"
         }
         audio_stage = (task.current_step or "").lower() in {"audio_review", "audio_dispatch", "audio_reviewing"}
+        ad_stage = (task.current_step or "").lower() == "ad_review"
         if qwen_stage:
             _enqueue(redis, "qwen_queue", "app.workers.qwen_worker", "process_qwen_review", task_id)
         elif audio_stage:
@@ -581,6 +658,8 @@ def retry_task(task_id: str, db: Session = Depends(get_db), redis=Depends(get_re
                 _enqueue(redis, "audio_queue", "app.workers.audio_worker", "process_audio_review", task_id)
             else:
                 _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
+        elif ad_stage:
+            _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
         else:
             _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
     except Exception as exc:
@@ -609,6 +688,8 @@ def retry_task_step(
         status_value = TaskStatus.reviewing
     elif step in {"audio_review", "audio_dispatch"}:
         status_value = TaskStatus.audio_reviewing
+    elif step == "ad_review":
+        status_value = TaskStatus.reviewing
     else:
         status_value = TaskStatus(step)
     task_repository.update_status(
@@ -652,6 +733,7 @@ def get_result(video_id: str, db: Session = Depends(get_db)) -> AuditResultRespo
     if result is None:
         raise HTTPException(404, "result not found")
     audio = db.execute(select(AuditAudio).where(AuditAudio.video_id == video_id)).scalar_one_or_none()
+    ad = db.execute(select(AuditAd).where(AuditAd.video_id == video_id)).scalar_one_or_none()
     def controlled_evidence(raw: object) -> list[Evidence] | None:
         if not isinstance(raw, list):
             return None
@@ -678,6 +760,7 @@ def get_result(video_id: str, db: Session = Depends(get_db)) -> AuditResultRespo
            "evidence_frames": controlled_evidence(result.evidence_frames),
            "similar_cases": result.similar_cases,
            "audio_result": _audio_summary(audio).model_dump(mode="json") if audio else None,
+           "ad_result": _ad_summary(ad).model_dump(mode="json") if ad else None,
            "created_at": result.created_at}
     return AuditResultResponse.model_validate(raw)
 

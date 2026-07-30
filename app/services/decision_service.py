@@ -38,6 +38,7 @@ def decide(
     manual_review: Any = None,
     qwen_result: Any = None,
     audio_result: Any = None,
+    ad_result: Any = None,
     is_high_confidence: bool = False,
     vector_rule: LabelAggregate | None = None,
     qwen_failed: bool = False,
@@ -57,6 +58,20 @@ def decide(
         return DecisionResult(bool(reviewed_risk) if reviewed_risk is not None else True,
                               _value(manual_review, "label"), _value(manual_review, "reason", "人工复核"), None,
                               "manual_review", not completed, evidence_frames, similar_cases)
+    if ad_result is not None and _value(ad_result, "risk_level") == "reject":
+        return DecisionResult(True, _value(ad_result, "label"), _value(ad_result, "reason", "广告投放规则命中"),
+                              _value(ad_result, "confidence"), "ad_rule", False,
+                              evidence_frames, similar_cases)
+    if ad_result is not None and (
+        _value(ad_result, "need_human_review", False) or _value(ad_result, "risk_level") == "manual_review"
+    ):
+        return DecisionResult(True, _value(ad_result, "label"), _value(ad_result, "reason", "广告业务审核要求人工复核"),
+                              _value(ad_result, "confidence"), "manual_review", True,
+                              evidence_frames, similar_cases)
+    if ad_result is not None and bool(_value(ad_result, "risk", False)):
+        return DecisionResult(True, _value(ad_result, "label"), _value(ad_result, "reason", "广告投放规则命中"),
+                              _value(ad_result, "confidence"), "ad_rule", False,
+                              evidence_frames, similar_cases)
     if valid_frame_count <= 0 or qwen_failed:
         reason = "无有效帧" if valid_frame_count <= 0 else "Qwen 复核失败"
         return DecisionResult(True, None, reason, None, "manual_review", True,

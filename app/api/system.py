@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from app.config import Settings
 from app.dependencies import get_settings_dep
 from app.schemas.management import (
+    AdConfigSnapshot,
     AudioConfigSnapshot,
     FrameConfigSnapshot,
     QwenConfigSnapshot,
@@ -32,6 +33,15 @@ def _audio_health_item(settings: Settings) -> SystemHealthItem:
     if not settings.dashscope_api_key or settings.dashscope_api_key == "CHANGE_ME_API_KEY":
         return SystemHealthItem(name="音频审核", detail=f"{detail} / missing key", state="failed")
     return SystemHealthItem(name="音频审核", detail=detail, state="ok")
+
+
+def _ad_health_item(settings: Settings) -> SystemHealthItem:
+    detail = "metadata rules / ad_review"
+    if not settings.ad_review_enabled:
+        return SystemHealthItem(name="广告审核", detail=f"{detail} / disabled", state="warn")
+    if settings.ad_required:
+        return SystemHealthItem(name="广告审核", detail=f"{detail} / required", state="ok")
+    return SystemHealthItem(name="广告审核", detail=f"{detail} / optional", state="warn")
 
 
 @router.get("/health", response_model=list[SystemHealthItem])
@@ -75,6 +85,7 @@ def get_health(settings: Settings = Depends(get_settings_dep)) -> list[SystemHea
 
     items.append(SystemHealthItem(name="Qwen-VL", detail="外部 API 不在 ready 中调用", state="warn"))
     items.append(_audio_health_item(settings))
+    items.append(_ad_health_item(settings))
     return items
 
 
@@ -127,6 +138,16 @@ def _runtime_config(settings: Settings, health: list[SystemHealthItem] | None = 
             sample_rate=settings.audio_sample_rate,
             channels=settings.audio_channels,
         ),
+        ad=AdConfigSnapshot(
+            enabled=settings.ad_review_enabled,
+            required=settings.ad_required,
+            sensitive_industries=settings.ad_sensitive_industries,
+            pre_review_industries=settings.ad_pre_review_industries,
+            prohibited_industries=settings.ad_prohibited_industries,
+            absolute_terms=settings.ad_absolute_terms,
+            claim_promise_terms=settings.ad_claim_promise_terms,
+            price_misleading_terms=settings.ad_price_misleading_terms,
+        ),
         labels=settings.risk_labels,
         health=health
         or [
@@ -136,6 +157,7 @@ def _runtime_config(settings: Settings, health: list[SystemHealthItem] | None = 
             SystemHealthItem(name="Milvus", detail=settings.milvus_collection, state="warn"),
             SystemHealthItem(name="Qwen-VL", detail="外部 API 不在 ready 中调用", state="warn"),
             _audio_health_item(settings),
+            _ad_health_item(settings),
         ],
     )
 
@@ -168,6 +190,10 @@ def _validate_draft(payload: SystemConfigSnapshot) -> None:
         raise HTTPException(422, "audio ASR provider is invalid")
     if payload.audio.sample_rate < 8000 or payload.audio.channels not in {1, 2}:
         raise HTTPException(422, "audio extraction config is invalid")
+    if not payload.ad.prohibited_industries:
+        raise HTTPException(422, "ad prohibited industries must not be empty")
+    if payload.ad.required and not payload.ad.sensitive_industries:
+        raise HTTPException(422, "ad sensitive industries must not be empty when required")
     labels = [label.strip() for label in payload.labels if label.strip()]
     if not labels or "正常" not in labels:
         raise HTTPException(422, "labels must include 正常")

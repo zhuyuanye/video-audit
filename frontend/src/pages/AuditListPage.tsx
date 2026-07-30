@@ -44,6 +44,19 @@ function needsAudioReview(task: AuditTask): boolean {
   return task.hasAudio === true && task.audioStatus !== "completed" && task.status !== "audio_reviewing";
 }
 
+function adStatusBadge(task: AuditTask): { text: string; tone: "pass" | "risk" | "manual" | "processing" | "failed" | "neutral" } {
+  if (task.currentStep === "ad_review") return { text: "审核中", tone: "processing" };
+  if (task.adStatus === "completed") {
+    if (task.adRiskLevel === "reject") return { text: task.adLabel || "广告拒审", tone: "risk" };
+    if (task.adNeedHumanReview) return { text: "人工复核", tone: "manual" };
+    if (task.adRisk) return { text: task.adLabel || "广告风险", tone: "risk" };
+    return { text: "已通过", tone: "pass" };
+  }
+  if (task.adStatus === "failed") return { text: "失败", tone: "failed" };
+  if (task.adStatus === "skipped" || task.adStatus === "disabled") return { text: "未启用", tone: "neutral" };
+  return { text: "待审核", tone: "neutral" };
+}
+
 export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [tasks, setTasks] = useState<AuditTask[]>([]);
@@ -56,6 +69,16 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [adForm, setAdForm] = useState({
+    advertiserId: "",
+    productName: "",
+    industryCategory: "",
+    landingPageUrl: "",
+    targetAudience: "",
+    adTitle: "",
+    qualificationStatus: "missing",
+    preReviewStatus: "missing",
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -89,6 +112,8 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
   const completionRate = summary && summary.totalToday > 0 ? `${Math.round((summary.completed / summary.totalToday) * 100)}%` : "-";
   const audioCompleted = tasks.filter((task) => task.audioStatus === "completed").length;
   const audioIncomplete = tasks.filter(needsAudioReview).length;
+  const adCompleted = tasks.filter((task) => task.adStatus === "completed").length;
+  const adManual = tasks.filter((task) => task.adNeedHumanReview).length;
 
   const openDetail = (taskId: string) => {
     onSelectTask(taskId);
@@ -103,6 +128,14 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
       const result = await api.uploadAuditVideo({
         file,
         forceQwenReview: false,
+        advertiserId: adForm.advertiserId.trim(),
+        productName: adForm.productName.trim(),
+        industryCategory: adForm.industryCategory.trim(),
+        landingPageUrl: adForm.landingPageUrl.trim(),
+        targetAudience: adForm.targetAudience.trim(),
+        adTitle: adForm.adTitle.trim(),
+        qualificationStatus: adForm.qualificationStatus,
+        preReviewStatus: adForm.preReviewStatus,
       });
       setMessage(`已创建任务 ${result.taskId}，视频 ${result.videoId}`);
       await loadDashboard();
@@ -168,6 +201,51 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
 
       {(message || error) && <div className={`status-message ${error ? "error" : ""}`}>{error || message}</div>}
 
+      <Card title="广告投放信息">
+        <div className="inline-form-grid ad-upload-grid">
+          <label>
+            广告主 ID
+            <input value={adForm.advertiserId} onChange={(event) => setAdForm({ ...adForm, advertiserId: event.target.value })} />
+          </label>
+          <label>
+            商品/服务
+            <input value={adForm.productName} onChange={(event) => setAdForm({ ...adForm, productName: event.target.value })} />
+          </label>
+          <label>
+            行业类目
+            <input placeholder="如 医疗/食品/金融" value={adForm.industryCategory} onChange={(event) => setAdForm({ ...adForm, industryCategory: event.target.value })} />
+          </label>
+          <label>
+            落地页 URL
+            <input value={adForm.landingPageUrl} onChange={(event) => setAdForm({ ...adForm, landingPageUrl: event.target.value })} />
+          </label>
+          <label>
+            投放人群
+            <input placeholder="如 成人/未成年人/通用" value={adForm.targetAudience} onChange={(event) => setAdForm({ ...adForm, targetAudience: event.target.value })} />
+          </label>
+          <label>
+            广告标题
+            <input value={adForm.adTitle} onChange={(event) => setAdForm({ ...adForm, adTitle: event.target.value })} />
+          </label>
+          <label>
+            主体/商品资质
+            <select value={adForm.qualificationStatus} onChange={(event) => setAdForm({ ...adForm, qualificationStatus: event.target.value })}>
+              <option value="provided">已提供</option>
+              <option value="missing">缺失</option>
+              <option value="not_required">无需</option>
+            </select>
+          </label>
+          <label>
+            前置审查
+            <select value={adForm.preReviewStatus} onChange={(event) => setAdForm({ ...adForm, preReviewStatus: event.target.value })}>
+              <option value="provided">已提供</option>
+              <option value="missing">缺失</option>
+              <option value="not_required">无需</option>
+            </select>
+          </label>
+        </div>
+      </Card>
+
       <div className="metric-grid">
         <MetricCard label="今日任务量" value={summary.totalToday} note={`并发处理中 ${summary.processing}`} />
         <MetricCard label="审核完成" value={summary.completed} note={`完成率 ${completionRate}`} />
@@ -175,6 +253,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
         <MetricCard label="人工复核" value={summary.manualReview} note="低置信度或证据不足" />
         <MetricCard label="Qwen-VL 调用" value={summary.qwenCalls} note={`平均耗时 ${summary.qwenAverageLatencySeconds}s`} />
         <MetricCard label="音频审核" value={audioCompleted} note={`未完成 ${audioIncomplete}`} />
+        <MetricCard label="广告审核" value={adCompleted} note={`待人工 ${adManual}`} />
       </div>
 
       <Card>
@@ -237,6 +316,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                 <th>时长</th>
                 <th>任务状态</th>
                 <th>音频审核</th>
+                <th>广告审核</th>
                 <th>是否违规</th>
                 <th>违规标签</th>
                 <th>置信度</th>
@@ -259,6 +339,12 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                     {(() => {
                       const audio = audioStatusBadge(task);
                       return <Badge tone={audio.tone}>{audio.text}</Badge>;
+                    })()}
+                  </td>
+                  <td>
+                    {(() => {
+                      const ad = adStatusBadge(task);
+                      return <Badge tone={ad.tone}>{ad.text}</Badge>;
                     })()}
                   </td>
                   <td>

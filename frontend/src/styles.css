@@ -344,6 +344,7 @@ button {
 }
 
 select,
+input,
 textarea {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -353,6 +354,11 @@ textarea {
 
 select {
   height: 36px;
+  padding: 0 12px;
+}
+
+input {
+  min-height: 36px;
   padding: 0 12px;
 }
 
@@ -551,6 +557,7 @@ textarea {
 .info-item strong {
   font-size: 13px;
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .decision-row {
@@ -570,6 +577,10 @@ textarea {
 
 .audio-score {
   color: var(--processing);
+}
+
+.ad-score {
+  color: var(--manual);
 }
 
 .audio-transcript {
@@ -798,6 +809,7 @@ textarea {
   line-height: 20px;
   font-weight: 700;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .mono {
@@ -831,6 +843,10 @@ textarea {
 
 .inline-form-grid .wide {
   grid-column: 1 / -1;
+}
+
+.ad-upload-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .checkbox-row {
@@ -1103,7 +1119,8 @@ textarea {
   }
 
   .inline-form-grid,
-  .label-add-row {
+  .label-add-row,
+  .ad-upload-grid {
     grid-template-columns: 1fr;
   }
 

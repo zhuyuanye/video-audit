@@ -12,6 +12,7 @@ from app.api import manual_review, system
 from app.dependencies import get_db, get_redis, get_settings_dep
 from app.main import app
 from app.models import (
+    AuditAd,
     AuditFrame,
     AuditHit,
     AuditAudio,
@@ -60,6 +61,14 @@ def test_management_endpoints_return_frontend_contract():
             codec="H.264",
             frame_rate=25,
             has_audio=True,
+            advertiser_id="adv-1",
+            product_name="收益课",
+            industry_category="教育培训",
+            landing_page_url="https://landing.example/ad",
+            target_audience="成人",
+            ad_title="7 天稳定收益",
+            qualification_status="provided",
+            pre_review_status="not_required",
             status="manual_review",
         )
         task = AuditTask(
@@ -141,6 +150,32 @@ def test_management_endpoints_return_frontend_contract():
                 ],
             )
         )
+        session.add(
+            AuditAd(
+                ad_id="ad-1",
+                video_id=video_id,
+                task_id="task-1",
+                status="completed",
+                risk=True,
+                risk_level="reject",
+                label="功效收益承诺",
+                reason="广告文案或声音包含明确功效/收益承诺：保证收益。",
+                confidence=0.94,
+                need_human_review=False,
+                missing_materials=[],
+                reject_reasons=["广告文案或声音包含明确功效/收益承诺：保证收益。"],
+                issues=[
+                    {
+                        "code": "claim_promise",
+                        "label": "功效收益承诺",
+                        "level": "reject",
+                        "reason": "广告文案或声音包含明确功效/收益承诺：保证收益。",
+                        "confidence": 0.94,
+                        "evidence": "保证收益",
+                    }
+                ],
+            )
+        )
         session.add(TaskStepLog(task_id="task-1", step="probing", status="completed", duration_ms=1200))
         session.add(QwenCallLog(request_id="req-1", task_id="task-1", video_id=video_id, status="failed", latency_ms=800))
         session.add(KnowledgeSource(source_id="risk-1", source_type="image", label="夸大宣传", status="enabled"))
@@ -153,10 +188,15 @@ def test_management_endpoints_return_frontend_contract():
     assert task_page["items"][0]["audio_status"] == "completed"
     assert task_page["items"][0]["audio_risk"] is True
     assert task_page["items"][0]["audio_label"] == "夸大宣传"
+    assert task_page["items"][0]["ad_status"] == "completed"
+    assert task_page["items"][0]["ad_label"] == "功效收益承诺"
     assert task_page["summary"]["manual_review"] == 1
 
     detail = client.get("/api/v1/audit/tasks/task-1/detail").json()
     assert detail["video"]["width"] == 1280
+    assert detail["video"]["product_name"] == "收益课"
+    assert detail["ad_result"]["risk_level"] == "reject"
+    assert detail["ad_result"]["issues"][0]["code"] == "claim_promise"
     assert detail["evidence_frames"][0]["evidence_url"] is None
     assert detail["aggregation"][0]["label"] == "夸大宣传"
 
@@ -165,6 +205,7 @@ def test_management_endpoints_return_frontend_contract():
     assert pending["items"][0]["task"]["video_id"] == video_id
     assert pending["items"][0]["audio_result"]["transcript"] == "这款产品百分百有效。"
     assert pending["items"][0]["audio_result"]["evidence_segments"][0]["keyword"] == "百分百有效"
+    assert pending["items"][0]["ad_result"]["label"] == "功效收益承诺"
 
     submit = client.post(
         f"/api/v1/manual-reviews/{video_id}",
@@ -282,18 +323,28 @@ def test_system_config_draft_and_yaml(tmp_path):
         audio_asr_maximum_retries=3,
         audio_sample_rate=16000,
         audio_channels=1,
-        risk_labels=["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"],
+        ad_review_enabled=True,
+        ad_required=True,
+        ad_sensitive_industries=["医疗", "金融"],
+        ad_pre_review_industries=["医疗"],
+        ad_prohibited_industries=["烟草", "电子烟"],
+        ad_absolute_terms=["最高级"],
+        ad_claim_promise_terms=["保证收益"],
+        ad_price_misleading_terms=["全网最低"],
+        risk_labels=["夸大宣传", "资质缺失", "特殊行业前置审查缺失", "禁投行业", "功效收益承诺", "正常"],
     )
     app.dependency_overrides[get_settings_dep] = lambda: settings
     payload = client.get("/api/v1/system/config").json()
     payload["vector_search"]["top_k"] = 7
     payload["qwen"]["prompt_version"] = "risk-review-v2"
     payload["audio"]["required"] = True
+    payload["ad"]["required"] = True
     save = client.put("/api/v1/system/config/draft", json=payload)
     assert save.status_code == 200
     refreshed = client.get("/api/v1/system/config").json()
     assert refreshed["vector_search"]["top_k"] == 7
     assert refreshed["audio"]["required"] is True
+    assert refreshed["ad"]["required"] is True
     yaml_text = client.get("/api/v1/system/config/yaml").text
     assert "prompt_version: \"risk-review-v2\"" in yaml_text
     app.dependency_overrides.clear()
