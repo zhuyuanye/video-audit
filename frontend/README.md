@@ -1,13 +1,15 @@
 # 智能视频审核 MVP 前端
 
-React + Vite 实现的管理后台页面，当前接口数据位于 `src/services/mockApi.ts`，后续接入 FastAPI 时可替换为真实请求。
+React + Vite 实现的管理后台页面，默认通过 Vite proxy 连接本机 FastAPI `http://127.0.0.1:8000`。`src/services/mockApi.ts` 仅作为早期原型留存，不是当前默认数据源。
 
 ## 运行
 
 ```bash
 npm install
-npm run dev -- --port 5173
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
+
+如需临时代理到其他 API 地址，可在启动命令前设置 `VITE_API_PROXY_TARGET`，但固定开发环境默认使用 `http://127.0.0.1:8000`。
 
 ## 构建
 

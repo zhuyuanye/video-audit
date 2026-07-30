@@ -19,6 +19,7 @@ def test_probe_parses_fraction_and_streams():
     assert metadata.frame_rate == pytest.approx(30000 / 1001)
     assert metadata.duration == 12.5 and metadata.width == 1920
     assert run.call_args.args[0][:3] == ["ffprobe", "-v", "error"]
+    assert run.call_args.kwargs["stdin"] is subprocess.DEVNULL
 
 
 def test_probe_rejects_no_stream():

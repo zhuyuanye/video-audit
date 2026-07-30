@@ -124,6 +124,7 @@ def process_qwen_review(task_id: str) -> None:
                               similar_cases=stored.similar_cases or [])
             session.add(QwenCallLog(request_id=uuid.uuid4().hex, task_id=task.task_id,
                                     video_id=task.video_id, model=settings.qwen_model,
+                                    prompt_version=getattr(settings, "qwen_prompt_version", "risk-review-v1"),
                                     image_count=len(paths[: settings.qwen_maximum_images]),
                                     status="succeeded", retry_count=0))
             result_repository.upsert_result(session, task.video_id, task_id=task.task_id,
@@ -133,6 +134,29 @@ def process_qwen_review(task_id: str) -> None:
                 total_frame_count=stored.total_frame_count, hit_frame_count=stored.hit_frame_count,
                 max_similarity=stored.max_similarity, candidate_label=stored.candidate_label,
                 evidence_frames=decision.evidence_frames, similar_cases=decision.similar_cases)
+            auto_knowledge_source_ids: tuple[str, ...] = ()
+            try:
+                from app.services.auto_knowledge_service import should_auto_ingest, stage_evidence_for_auto_knowledge
+                if should_auto_ingest(
+                    risk=decision.risk,
+                    label=decision.label,
+                    confidence=decision.confidence,
+                    need_human_review=decision.need_human_review,
+                    manual_confirmed=False,
+                    settings=settings,
+                ):
+                    plan = stage_evidence_for_auto_knowledge(
+                        session,
+                        settings=settings,
+                        video_id=task.video_id,
+                        evidence_frames=decision.evidence_frames,
+                        label=decision.label or "",
+                        reason=decision.reason,
+                        origin="qwen_vl",
+                    )
+                    auto_knowledge_source_ids = plan.source_ids
+            except Exception:
+                auto_knowledge_source_ids = ()
             if decision.need_human_review:
                 task_repository.complete_step(session, task_id, "qwen_review")
                 task_repository.fail_step(session, task_id, "reviewing", detail={"error": "manual review required"})
@@ -142,6 +166,13 @@ def process_qwen_review(task_id: str) -> None:
                 task_repository.complete_step(session, task_id, "reviewing")
                 task_repository.update_status(session, task.task_id, TaskStatus.completed,
                                               current_step="completed", error_message=None)
+            if auto_knowledge_source_ids:
+                session.commit()
+                try:
+                    from app.services.auto_knowledge_service import enqueue_auto_knowledge
+                    enqueue_auto_knowledge(redis_client, auto_knowledge_source_ids)
+                except Exception:
+                    pass
         except Exception as exc:
             # Do not persist exception text or request payload: it can contain
             # provider details.  Qwen failures are always manual review.
@@ -150,6 +181,7 @@ def process_qwen_review(task_id: str) -> None:
             task_repository.fail_step(session, task_id, "reviewing", detail={"error": "Qwen failed"})
             session.add(QwenCallLog(request_id=uuid.uuid4().hex, task_id=task.task_id,
                                     video_id=task.video_id, model=settings.qwen_model,
+                                    prompt_version=getattr(settings, "qwen_prompt_version", "risk-review-v1"),
                                     image_count=len(paths), status="failed", retry_count=settings.qwen_maximum_retries,
                                     raw_error="Qwen review failed"))
             _write_failure(session, task, "Qwen 复核失败")

@@ -91,11 +91,17 @@ RedisSemaphore = RedisConcurrencyGuard
 
 
 def should_call_qwen(
-    risk_score: float, multi_frame_consistent: bool, has_valid_frames: bool, force: bool
+    risk_score: float,
+    multi_frame_consistent: bool,
+    has_valid_frames: bool,
+    force: bool,
+    has_knowledge_hit: bool = True,
 ) -> bool:
     if not has_valid_frames:
         return False
     if force:
+        return True
+    if not has_knowledge_hit:
         return True
     if risk_score < 0.75:
         return False
@@ -144,9 +150,18 @@ class QwenService:
     def _prompt(self, candidate_label: str | None, similar_cases: Iterable[Any]) -> str:
         cases = json.dumps(list(similar_cases), ensure_ascii=False, default=str)
         labels = json.dumps(self.settings.risk_labels, ensure_ascii=False)
+        policy = (
+            "违规标签判定口径：\n"
+            "1. 夸大宣传：出现绝对化、保证性、无法证实或明显夸大的功效、收益、疗效、身份、荣誉、数据等宣传。\n"
+            "2. 违背社会良好风尚：宣扬或美化不尊老爱幼、嫌贫爱富、拜金攀比、歧视弱势、羞辱他人、违背伦理常理等负向价值导向。\n"
+            "3. 无科学事实依据：传播缺少科学或事实依据的负面结论、恐吓性说法、伪科学判断、无根据贬损或误导性风险描述。\n"
+            "4. 性感低俗：包含性暗示、擦边挑逗、低俗裸露、身体部位低俗展示或以低俗方式吸引注意。\n"
+            "5. 暴恐：包含暴力恐怖、血腥残忍、恐怖主义、极端主义、威胁伤害、武器袭击等内容。\n"
+            "若画面或文字命中上述任一口径，应判 risk=true，并选择最主要的一个违规标签；仅在没有这些风险时选择“正常”。\n"
+        )
         return (
             "你是严格的短视频内容审核员。请结合图片、候选标签和历史相似案例进行判断。\n"
-            f"允许标签（只能选择其一）：{labels}\n候选标签：{candidate_label or '无'}\n"
+            f"允许标签（只能选择其一）：{labels}\n{policy}候选标签：{candidate_label or '无'}\n"
             f"历史相似案例：{cases}\n"
             "必须只输出合法 JSON（不要 Markdown），字段为：risk(bool)、label(string)、"
             "reason(非空 string)、confidence(0到1的 number)、need_human_review(bool)、"

@@ -80,7 +80,7 @@ def test_ingestion_final_pg_commit_failure_disables_batch(monkeypatch, tmp_path:
     path.write_bytes(b"image")
     session = CommitSession(fail_on={2})
     source = SimpleNamespace(source_id="s", file_path=str(path), source_type="image",
-                             status="processing", label="赌博", reason="r")
+                             status="processing", label="夸大宣传", reason="r")
     frame = SimpleNamespace(vector_id=knowledge_worker._stable_vector_id("s", 0), enabled=False)
     milvus = Milvus()
     _patch_ingestion(monkeypatch, session, source, frame, milvus)
@@ -95,7 +95,7 @@ def test_ingestion_normal_path_commits_enabled(monkeypatch, tmp_path: Path):
     path.write_bytes(b"image")
     session = CommitSession()
     source = SimpleNamespace(source_id="s", file_path=str(path), source_type="image",
-                             status="processing", label="赌博", reason="r")
+                             status="processing", label="夸大宣传", reason="r")
     frame = SimpleNamespace(vector_id=knowledge_worker._stable_vector_id("s", 0), enabled=False)
     milvus = Milvus()
     _patch_ingestion(monkeypatch, session, source, frame, milvus)

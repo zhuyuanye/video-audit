@@ -16,6 +16,8 @@ class AuditVideo(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     video_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    external_video_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    callback_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     original_filename: Mapped[str | None] = mapped_column(String(512), nullable=True)
     stored_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

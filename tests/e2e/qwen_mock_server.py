@@ -20,7 +20,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         payload = {"id": "e2e", "object": "chat.completion", "choices": [{
             "index": 0, "message": {"role": "assistant", "content": json.dumps({
-                "risk": True, "label": "赌博", "reason": "mock result", "confidence": 0.99,
+                "risk": True, "label": "夸大宣传", "reason": "mock result", "confidence": 0.99,
                 "need_human_review": False, "evidence": []
             }, ensure_ascii=False)}, "finish_reason": "stop"}]}
         body = json.dumps(payload).encode()

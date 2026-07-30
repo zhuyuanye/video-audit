@@ -17,9 +17,9 @@ def extract_frame(input_path: str | Path, timestamp: float, output_dir: str | Pa
     output = Path(output_dir) / generate_safe_filename("jpg")
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run(["ffmpeg", "-i", str(input_path), "-ss", str(timestamp),
+        subprocess.run(["ffmpeg", "-nostdin", "-i", str(input_path), "-ss", str(timestamp),
                         "-frames:v", "1", str(output)], check=True, capture_output=True,
-                        timeout=30)
+                        timeout=30, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as exc:
         output.unlink(missing_ok=True)
         raise FrameExtractionError(f"FFmpeg 抽帧超时: timestamp={timestamp}") from exc

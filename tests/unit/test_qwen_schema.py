@@ -9,16 +9,16 @@ from app.schemas.qwen import QwenReviewResult
 def valid() -> dict:
     return {
         "risk": True,
-        "label": "赌博",
-        "reason": "画面出现下注按钮",
+        "label": "夸大宣传",
+        "reason": "画面出现绝对化功效承诺",
         "confidence": 0.9,
         "need_human_review": False,
-        "evidence": ["第1张图片出现下注按钮"],
+        "evidence": ["第1张图片出现保证性宣传话术"],
     }
 
 
 def test_qwen_result_is_strict_and_validates_label() -> None:
-    assert QwenReviewResult.model_validate(valid()).label == "赌博"
+    assert QwenReviewResult.model_validate(valid()).label == "夸大宣传"
     with pytest.raises(ValidationError):
         QwenReviewResult.model_validate({**valid(), "risk": "true"})
     with pytest.raises(ValidationError):

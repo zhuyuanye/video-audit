@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.models.audit_task import TaskStatus
 from app.repositories import frame_repository, result_repository, task_repository, video_repository
+from app.utils.process_utils import detach_stdin
 
 
 @contextmanager
@@ -151,6 +152,7 @@ def enqueue_knowledge_source(redis_client: Any, source_id: str) -> Any:
 
 def process_audit_task(task_id: str) -> None:
     """Run probing through decision, never calling Qwen in this worker."""
+    detach_stdin()
     settings = get_settings()
     redis_client = get_redis()
     with _session() as session:
@@ -332,7 +334,8 @@ def process_audit_task(task_id: str) -> None:
             consistent = bool(candidate and candidate.hit_frame_count >= 2 and
                               candidate.top1_consistency >= 0.5)
             qwen_needed = (settings.qwen_enabled and should_call_qwen(
-                score, consistent, bool(frames), settings.force_qwen_review))
+                score, consistent, bool(frames), settings.force_qwen_review or task.force_qwen_review,
+                has_knowledge_hit=bool(candidate)))
             rule_candidate = candidate if candidate and score >= 0.75 else None
             dispatch = task_repository.start_step(session, task_id, "qwen_dispatch")
             if qwen_needed:

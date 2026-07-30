@@ -10,6 +10,7 @@ from typing import Any, Iterator
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.repositories import knowledge_repository
+from app.utils.process_utils import detach_stdin
 
 
 @contextmanager
@@ -71,6 +72,7 @@ def set_knowledge_source_enabled(source_id: str, enabled: bool) -> None:
         previous_status = source.status
         changed: list[int] = []
         try:
+            source.desired_enabled = enabled
             for vector_id, old_enabled in previous:
                 _set_vector_enabled(milvus, vector_id, enabled)
                 changed.append(vector_id)
@@ -100,8 +102,33 @@ def set_knowledge_item_enabled(source_id: str, enabled: bool) -> None:
     set_knowledge_source_enabled(source_id, enabled)
 
 
+def delete_knowledge_source(source_id: str) -> None:
+    """从检索层禁用素材，并在 PG 中保留 deleted 记录用于审计。"""
+    settings = get_settings()
+    session = next(get_db())
+    try:
+        source = knowledge_repository.get_by_source_id(session, source_id)
+        if source is None:
+            raise ValueError(f"unknown knowledge source: {source_id}")
+        from app.services.milvus_service import MilvusService
+        milvus = MilvusService(settings)
+        frames = knowledge_repository.list_frames_by_source(session, source_id)
+        for frame in frames:
+            _set_vector_enabled(milvus, frame.vector_id, False)
+            knowledge_repository.set_frame_enabled(session, frame.vector_id, False)
+        source.desired_enabled = False
+        knowledge_repository.update_source_status(session, source_id, "deleted")
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def process_knowledge_source(source_id: str) -> None:
     """Extract, embed and atomically upsert one knowledge source."""
+    detach_stdin()
     settings = get_settings()
     # Keep worker dependency acquisition uniform; knowledge ingestion itself
     # does not use Redis for payloads or files.
@@ -152,11 +179,12 @@ def process_knowledge_source(source_id: str) -> None:
             # Phase 1: disabled vectors and disabled PG frames are durable first.
             session.commit()
             # Phase 2: enable Milvus, then commit the matching PG state explicitly.
+            should_enable = bool(getattr(source, "desired_enabled", True))
             for vector_id in written_vectors:
-                _set_vector_enabled(milvus, vector_id, True)
+                _set_vector_enabled(milvus, vector_id, should_enable)
             for frame in knowledge_repository.list_frames_by_source(session, source_id):
-                knowledge_repository.set_frame_enabled(session, frame.vector_id, True)
-            knowledge_repository.update_source_status(session, source_id, "enabled")
+                knowledge_repository.set_frame_enabled(session, frame.vector_id, should_enable)
+            knowledge_repository.update_source_status(session, source_id, "enabled" if should_enable else "disabled")
             try:
                 session.commit()
             except Exception:

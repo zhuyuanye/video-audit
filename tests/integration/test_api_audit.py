@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.dependencies import get_db, get_redis
 from app.main import app
-from app.models import AuditTask, AuditVideo, Base
+from app.models import AuditTask, AuditVideo, Base, TaskStepLog
 from app.api import audit
 
 
@@ -37,14 +37,27 @@ def _client(tmp_path):
 
 def test_upload_commits_then_enqueues_without_audit_service(tmp_path):
     client, Session, calls = _client(tmp_path)
-    response = client.post("/api/v1/audit/videos", files={"file": ("clip.mp4", b"video bytes", "video/mp4")})
+    response = client.post(
+        "/api/v1/audit/videos",
+        data={
+            "external_video_id": "biz-1",
+            "callback_url": "https://callback.example/audit",
+            "force_qwen_review": "true",
+        },
+        files={"file": ("clip.mp4", b"video bytes", "video/mp4")},
+    )
     assert response.status_code == 202
     body = response.json()
     assert body["status"] == "pending"
     assert calls and calls[0][1:4] == ("audit_queue", "app.workers.audit_worker", "process_audit_task")
     with Session() as session:
-        assert session.query(AuditTask).count() == 1
-        assert session.query(AuditVideo).count() == 1
+        task = session.query(AuditTask).one()
+        video = session.query(AuditVideo).one()
+        assert task.force_qwen_review is True
+        assert video.external_video_id == "biz-1"
+        assert video.callback_url == "https://callback.example/audit"
+        media = client.get(f"/api/v1/audit/videos/{video.video_id}/media")
+        assert media.status_code == 200
 
 
 def test_upload_rejects_extension_and_cleans_oversize(tmp_path):
@@ -67,4 +80,28 @@ def test_retry_routes_qwen_and_audit_separately(tmp_path):
     assert client.post("/api/v1/audit/tasks/a/retry").status_code == 200
     assert calls[-2][1] == "qwen_queue"
     assert calls[-1][1] == "audit_queue"
+    app.dependency_overrides.clear()
+
+
+def test_retry_specific_step_resets_downstream_logs(tmp_path):
+    client, Session, calls = _client(tmp_path)
+    with Session() as session:
+        video_id = "b" * 32
+        session.add(AuditVideo(video_id=video_id, stored_path="/tmp/x", status="failed"))
+        session.add(AuditTask(task_id="task-step", video_id=video_id, status="failed", current_step="searching"))
+        session.add(TaskStepLog(task_id="task-step", step="probing", status="completed"))
+        session.add(TaskStepLog(task_id="task-step", step="searching", status="completed"))
+        session.add(TaskStepLog(task_id="task-step", step="aggregating", status="completed"))
+        session.commit()
+    response = client.post("/api/v1/audit/tasks/task-step/steps/searching/retry")
+    assert response.status_code == 200
+    assert calls[-1][1] == "audit_queue"
+    with Session() as session:
+        task = session.query(AuditTask).filter_by(task_id="task-step").one()
+        logs = {log.step: log.status for log in session.query(TaskStepLog).all()}
+        assert task.current_step == "searching"
+        assert task.retry_count == 1
+        assert logs["probing"] == "completed"
+        assert logs["searching"] == "failed"
+        assert logs["aggregating"] == "failed"
     app.dependency_overrides.clear()

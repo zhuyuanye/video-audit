@@ -1,11 +1,12 @@
 import { RefreshCw, Upload } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, riskTone, taskStatusTone } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { MetricCard } from "../components/MetricCard";
-import { mockApi } from "../services/mockApi";
-import type { AuditTask, DashboardSummary, TaskStatus, ViewKey } from "../types";
+import { DEFAULT_RISK_LABELS } from "../riskLabels";
+import { api } from "../services/api";
+import type { AuditTask, DashboardSummary, RiskLabel, TaskStatus, ViewKey } from "../types";
 
 interface AuditListPageProps {
   onNavigate: (view: ViewKey) => void;
@@ -30,39 +31,87 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
   const [tasks, setTasks] = useState<AuditTask[]>([]);
   const [statusFilter, setStatusFilter] = useState<"all" | TaskStatus>("all");
   const [riskFilter, setRiskFilter] = useState<"all" | "risk" | "pass" | "manual">("all");
+  const [labelFilter, setLabelFilter] = useState<"all" | RiskLabel>("all");
+  const [createdFrom, setCreatedFrom] = useState("");
+  const [createdTo, setCreatedTo] = useState("");
+  const [externalVideoId, setExternalVideoId] = useState("");
+  const [callbackUrl, setCallbackUrl] = useState("");
+  const [forceQwenReview, setForceQwenReview] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-    mockApi.getAuditDashboard().then((data) => {
-      if (!mounted) return;
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getAuditDashboard({
+        status: statusFilter,
+        risk: riskFilter === "risk" ? true : riskFilter === "pass" ? false : null,
+        manualReview: riskFilter === "manual" ? true : null,
+        label: labelFilter,
+        createdFrom: createdFrom ? `${createdFrom}T00:00:00` : undefined,
+        createdTo: createdTo ? `${createdTo}T23:59:59` : undefined,
+      });
       setSummary(data.summary);
       setTasks(data.tasks);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "后端接口连接失败");
+    } finally {
       setLoading(false);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    }
+  }, [createdFrom, createdTo, labelFilter, riskFilter, statusFilter]);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
   const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      const statusOk = statusFilter === "all" || task.status === statusFilter;
-      const riskOk =
-        riskFilter === "all" ||
-        (riskFilter === "risk" && task.risk === true) ||
-        (riskFilter === "pass" && task.risk === false) ||
-        (riskFilter === "manual" && task.needHumanReview);
-      return statusOk && riskOk;
-    });
-  }, [riskFilter, statusFilter, tasks]);
+    return tasks;
+  }, [tasks]);
 
   const openDetail = (taskId: string) => {
     onSelectTask(taskId);
     onNavigate("audit-detail");
   };
 
-  if (loading || !summary) return <div className="loading">正在加载审核任务...</div>;
+  const uploadVideo = async (file: File) => {
+    setUploading(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await api.uploadAuditVideo({
+        file,
+        externalVideoId,
+        callbackUrl,
+        forceQwenReview,
+      });
+      setMessage(`已创建任务 ${result.taskId}，视频 ${result.videoId}`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "上传失败");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const retryTask = async (taskId: string) => {
+    setMessage(null);
+    setError(null);
+    try {
+      await api.retryTask(taskId);
+      setMessage(`任务 ${taskId} 已重新入队`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "重试失败");
+    }
+  };
+
+  if (loading) return <div className="loading">正在加载审核任务...</div>;
+  if (!summary) return <div className="loading">{error || "暂无审核任务数据"}</div>;
 
   return (
     <>
@@ -72,30 +121,55 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
           <p>上传视频后立即创建异步审核任务；列表用于查询状态、结果、错误和人工复核需求。</p>
         </div>
         <div className="toolbar">
-          <Button>批量导入知识库</Button>
-          <Button variant="primary" icon={<Upload size={16} />}>
-            上传审核视频
+          <Button onClick={() => onNavigate("knowledge")}>批量导入知识库</Button>
+          <Button disabled={uploading} onClick={() => fileInputRef.current?.click()} variant="primary" icon={<Upload size={16} />}>
+            {uploading ? "上传中..." : "上传审核视频"}
           </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void uploadVideo(file);
+            }}
+            hidden
+          />
         </div>
       </section>
+
+      {(message || error) && <div className={`status-message ${error ? "error" : ""}`}>{error || message}</div>}
 
       <div className="metric-grid">
         <MetricCard label="今日任务量" value={summary.totalToday} note={`并发处理中 ${summary.processing}`} />
         <MetricCard label="审核完成" value={summary.completed} note="完成率 75.0%" />
-        <MetricCard label="疑似违规" value={summary.risk} note="赌博/色情低俗/黑产广告" />
+        <MetricCard label="疑似违规" value={summary.risk} note="宣传/风尚/低俗/暴恐" />
         <MetricCard label="人工复核" value={summary.manualReview} note="低置信度或证据不足" />
         <MetricCard label="Qwen-VL 调用" value={summary.qwenCalls} note={`平均耗时 ${summary.qwenAverageLatencySeconds}s`} />
       </div>
 
       <Card className="upload-result">
         <div>
-          <h2>上传成功立即返回 task_id</h2>
-          <p>接口返回 task_id、video_id 和 status: pending，不等待抽帧、检索或 Qwen-VL 复核完成。</p>
+          <h2>上传参数</h2>
+          <div className="inline-form-grid">
+            <label>
+              外部视频 ID
+              <input value={externalVideoId} onChange={(event) => setExternalVideoId(event.target.value)} placeholder="可选" />
+            </label>
+            <label>
+              回调 URL
+              <input value={callbackUrl} onChange={(event) => setCallbackUrl(event.target.value)} placeholder="https://..." />
+            </label>
+            <label className="checkbox-row">
+              <input checked={forceQwenReview} onChange={(event) => setForceQwenReview(event.target.checked)} type="checkbox" />
+              强制 Qwen-VL 复核
+            </label>
+          </div>
         </div>
         <code>
-          task_id: audit_task_001
+          task_id: 立即返回
           <br />
-          video_id: video_001 · status: pending
+          status: pending · 不等待 Worker 完成
         </code>
       </Card>
 
@@ -120,10 +194,29 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
               <option value="manual">人工复核</option>
             </select>
           </label>
-          <button type="button" className="btn btn-primary">
+          <label>
+            违规标签
+            <select value={labelFilter} onChange={(event) => setLabelFilter(event.target.value as "all" | RiskLabel)}>
+              <option value="all">全部</option>
+              {DEFAULT_RISK_LABELS.map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            开始日期
+            <input type="date" value={createdFrom} onChange={(event) => setCreatedFrom(event.target.value)} />
+          </label>
+          <label>
+            结束日期
+            <input type="date" value={createdTo} onChange={(event) => setCreatedTo(event.target.value)} />
+          </label>
+          <button type="button" className="btn btn-primary" onClick={() => void loadDashboard()}>
             查询
           </button>
-          <button type="button" className="icon-action" aria-label="刷新 mock 数据">
+          <button type="button" className="icon-action" aria-label="刷新任务数据" onClick={() => void loadDashboard()}>
             <RefreshCw size={16} />
           </button>
         </div>
@@ -172,7 +265,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
                         复核
                       </button>
                     ) : task.status === "failed" ? (
-                      <button type="button" className="link-button">
+                      <button type="button" className="link-button" onClick={() => void retryTask(task.taskId)}>
                         重试
                       </button>
                     ) : (

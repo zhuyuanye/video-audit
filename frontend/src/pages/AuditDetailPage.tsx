@@ -1,11 +1,11 @@
 import { RotateCcw, UserCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge, taskStatusTone } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { MediaPlaceholder } from "../components/MediaPlaceholder";
 import { ProgressBar } from "../components/ProgressBar";
-import { mockApi } from "../services/mockApi";
+import { api } from "../services/api";
 import type { AuditDetail, ViewKey } from "../types";
 
 interface AuditDetailPageProps {
@@ -15,18 +15,80 @@ interface AuditDetailPageProps {
 
 export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
   const [detail, setDetail] = useState<AuditDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [selectedStep, setSelectedStep] = useState("reviewing");
+  const [working, setWorking] = useState(false);
+
+  const applyDetail = useCallback((data: AuditDetail) => {
+    setDetail(data);
+    const retryable = data.steps.filter((step) => !["pending", "completed"].includes(step.name));
+    const current = data.task.currentStep || "reviewing";
+    setSelectedStep(retryable.some((step) => step.name === current) ? current : retryable[retryable.length - 1]?.name || "reviewing");
+  }, []);
+
+  const loadDetail = useCallback(async () => {
+    setDetail(null);
+    setError(null);
+    try {
+      const data = await api.getAuditDetail(taskId);
+      applyDetail(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "详情接口连接失败");
+    }
+  }, [applyDetail, taskId]);
 
   useEffect(() => {
     let mounted = true;
-    mockApi.getAuditDetail(taskId).then((data) => {
-      if (mounted) setDetail(data);
-    });
+    setDetail(null);
+    setError(null);
+    api
+      .getAuditDetail(taskId)
+      .then((data) => {
+        if (mounted) applyDetail(data);
+      })
+      .catch((err) => {
+        if (mounted) setError(err instanceof Error ? err.message : "详情接口连接失败");
+      });
     return () => {
       mounted = false;
     };
-  }, [taskId]);
+  }, [applyDetail, taskId]);
 
+  const retrySelectedStep = async () => {
+    if (!detail) return;
+    setWorking(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await api.retryTaskStep(detail.task.taskId, selectedStep);
+      setMessage(`步骤 ${selectedStep} 已重新入队`);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "步骤重试失败");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const enterManualReview = async () => {
+    if (!detail) return;
+    setWorking(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await api.requestManualReview(detail.task.videoId);
+      onNavigate("manual-review");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "人工复核创建失败");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (error && !detail) return <div className="loading">{error}</div>;
   if (!detail) return <div className="loading">正在加载审核详情...</div>;
+  const retryableSteps = detail.steps.filter((step) => !["pending", "completed"].includes(step.name));
 
   return (
     <>
@@ -37,36 +99,52 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
               {detail.task.videoId} · {detail.task.filename}
             </h2>
             <Badge tone={taskStatusTone(detail.task.status)}>{detail.task.status}</Badge>
-            <Badge tone="qwen">Qwen-VL 复核中</Badge>
+            <Badge tone={detail.finalResult.decisionSource === "qwen_vl" ? "qwen" : "processing"}>{detail.finalResult.decisionSource}</Badge>
           </div>
           <p>
-            {detail.task.durationSeconds}s · {detail.video.width}×{detail.video.height} · {detail.video.codec} ·{" "}
+            {detail.task.durationSeconds ?? "-"}s · {detail.video.width || "-"}×{detail.video.height || "-"} · {detail.video.codec} ·{" "}
             {detail.finalResult.totalFrameCount} 张关键帧 · task_id {detail.task.taskId}
           </p>
         </div>
         <div className="toolbar">
-          <Button icon={<RotateCcw size={16} />}>重试指定步骤</Button>
-          <Button variant="primary" icon={<UserCheck size={16} />} onClick={() => onNavigate("manual-review")}>
+          <select value={selectedStep} onChange={(event) => setSelectedStep(event.target.value)}>
+            {retryableSteps.map((step) => (
+              <option key={step.name} value={step.name}>
+                {step.label}
+              </option>
+            ))}
+          </select>
+          <Button disabled={working} icon={<RotateCcw size={16} />} onClick={() => void retrySelectedStep()}>
+            重试指定步骤
+          </Button>
+          <Button disabled={working} variant="primary" icon={<UserCheck size={16} />} onClick={() => void enterManualReview()}>
             进入人工复核
           </Button>
         </div>
       </section>
+      {(message || error) && <div className={`status-message ${error ? "error" : ""}`}>{error || message}</div>}
 
       <div className="detail-main-grid">
         <Card className="video-card">
-          <MediaPlaceholder variant="video" label="原视频播放器 · 定位到证据帧 12.5s" />
+          {detail.video.videoUrl ? (
+            <video className="media-video-player" controls preload="metadata" src={detail.video.videoUrl} />
+          ) : (
+            <MediaPlaceholder variant="video" label="原视频播放器" />
+          )}
           <div className="info-grid compact">
-            <Info label="时长" value={`${detail.task.durationSeconds}s`} />
-            <Info label="分辨率" value={`${detail.video.width}×${detail.video.height}`} />
+            <Info label="时长" value={detail.task.durationSeconds ? `${detail.task.durationSeconds}s` : "-"} />
+            <Info label="分辨率" value={detail.video.width && detail.video.height ? `${detail.video.width}×${detail.video.height}` : "-"} />
             <Info label="帧率" value={detail.video.frameRate} />
             <Info label="文件大小" value={`${detail.video.fileSizeMb}MB`} />
+            <Info label="外部 ID" value={detail.video.externalVideoId || detail.task.externalVideoId || "-"} />
+            <Info label="强制复核" value={detail.task.forceQwenReview ? "是" : "否"} />
           </div>
         </Card>
 
         <Card title="最终审核结论">
           <div className="decision-row">
             <div className="decision-score">置信度 {detail.finalResult.confidence.toFixed(2)}</div>
-            <Badge tone="risk">疑似违规</Badge>
+            <Badge tone={detail.finalResult.risk ? "risk" : "pass"}>{detail.finalResult.risk ? "疑似违规" : "正常"}</Badge>
           </div>
           <div className="toolbar left">
             <Badge tone="qwen">decision_source: {detail.finalResult.decisionSource}</Badge>
@@ -83,7 +161,9 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
           </div>
           <div className="qwen-box">
             <strong>Qwen-VL 判断依据</strong>
-            <span>{detail.qwenResult.evidence.join("；")}。</span>
+            <span>
+              {detail.qwenResult.evidence.join("；")} · prompt {detail.qwenResult.promptVersion} · {detail.qwenResult.latencyMs}ms
+            </span>
           </div>
         </Card>
       </div>
@@ -93,7 +173,11 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
           <div className="evidence-grid">
             {detail.evidenceFrames.map((frame) => (
               <article className="evidence-card" key={frame.frameId}>
-                <MediaPlaceholder label={`${frame.timestamp}s 证据画面`} />
+                {frame.imageUrl ? (
+                  <img alt={`${frame.timestamp}s 证据画面`} className="media-image" src={frame.imageUrl} />
+                ) : (
+                  <MediaPlaceholder label={`${frame.timestamp}s 证据画面`} />
+                )}
                 <strong>
                   Frame {String(frame.frameId).padStart(3, "0")} · {frame.timestamp}s
                 </strong>

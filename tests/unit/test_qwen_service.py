@@ -52,11 +52,11 @@ def jpeg() -> bytes:
 
 
 def test_service_sends_json_options_and_multiple_data_urls():
-    payload = '{"risk":true,"label":"赌博","reason":"下注","confidence":0.8,"need_human_review":false,"evidence":["图1"]}'
+    payload = '{"risk":true,"label":"夸大宣传","reason":"绝对化宣传","confidence":0.8,"need_human_review":false,"evidence":["图1"]}'
     client = FakeClient([payload])
     service = QwenService(client=client, settings=Settings(_env_file=None))
-    result = service.review([jpeg(), jpeg()], candidate_label="赌博", similar_cases=[{"label": "赌博"}])
-    assert result.label == "赌博"
+    result = service.review([jpeg(), jpeg()], candidate_label="夸大宣传", similar_cases=[{"label": "夸大宣传"}])
+    assert result.label == "夸大宣传"
     kwargs = client.chat.completions.kwargs
     assert kwargs["temperature"] == 0
     assert kwargs["response_format"] == {"type": "json_object"}
@@ -94,3 +94,5 @@ def test_trigger_boundaries():
     assert should_call_qwen(0.9501, True, True, False) is False
     assert should_call_qwen(0.1, False, False, False) is False
     assert should_call_qwen(0.1, False, False, True) is False
+    assert should_call_qwen(0.0, False, True, False, has_knowledge_hit=False) is True
+    assert should_call_qwen(0.0, False, False, False, has_knowledge_hit=False) is False

@@ -20,5 +20,5 @@ pillow>=10.0
 openai>=2.48
 structlog>=24
 python-multipart
-httpx
+httpx[socks]
 pytest

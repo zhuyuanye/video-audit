@@ -14,21 +14,25 @@ def create_source(
     session: Session,
     source_id: str,
     source_type: str,
+    external_source_id: str | None = None,
     label: str | None = None,
     reason: str | None = None,
     status: str = "processing",
     file_path: str | None = None,
     file_hash: str | None = None,
+    desired_enabled: bool = True,
 ) -> KnowledgeSource:
     """创建知识库素材记录。"""
     values = dict(
         source_id=source_id,
+        external_source_id=external_source_id,
         source_type=source_type,
         label=label,
         reason=reason,
         status=status,
         file_path=file_path,
         file_hash=file_hash,
+        desired_enabled=desired_enabled,
     )
     return session.execute(insert(KnowledgeSource).values(**values).on_conflict_do_update(
         index_elements=[KnowledgeSource.source_id], set_=values).returning(KnowledgeSource)).scalar_one()
@@ -63,6 +67,15 @@ def update_source_status(
 ) -> None:
     """更新素材状态。"""
     session.execute(update(KnowledgeSource).where(KnowledgeSource.source_id == source_id).values(status=status))
+
+
+def set_source_desired_enabled(session: Session, source_id: str, desired_enabled: bool) -> None:
+    """更新素材期望启用状态。"""
+    session.execute(
+        update(KnowledgeSource)
+        .where(KnowledgeSource.source_id == source_id)
+        .values(desired_enabled=desired_enabled)
+    )
 
 
 def list_sources(

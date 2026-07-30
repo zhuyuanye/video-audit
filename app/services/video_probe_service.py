@@ -45,7 +45,7 @@ def probe_video(path: str | Path) -> VideoMetadata:
     try:
         completed = subprocess.run(
             ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-            check=True, capture_output=True, text=True, timeout=30,
+            check=True, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as exc:
         raise VideoProbeError(f"ffprobe 解析超时: {path}") from exc

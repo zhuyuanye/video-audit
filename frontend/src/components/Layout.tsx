@@ -20,6 +20,14 @@ const navItems: Array<{
 ];
 
 export function Layout({ activeView, title, onNavigate, children }: LayoutProps) {
+  const today = new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(new Date())
+    .replace(/\//g, "-");
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -50,7 +58,7 @@ export function Layout({ activeView, title, onNavigate, children }: LayoutProps)
       <main className="workspace">
         <header className="topbar">
           <h1>{title}</h1>
-          <div className="operator">审核运营 · 今天 2026-07-29</div>
+          <div className="operator">审核运营 · 今天 {today}</div>
         </header>
         <div className="page-frame">{children}</div>
       </main>

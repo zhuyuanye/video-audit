@@ -12,3 +12,9 @@ data/
 frontend/node_modules/
 frontend/dist/
 frontend/*.tsbuildinfo
+
+# Local generated artifacts
+.cortexkit/
+export/
+output/
+检测视频/

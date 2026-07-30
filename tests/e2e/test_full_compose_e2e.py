@@ -17,13 +17,20 @@ pytestmark = [pytest.mark.e2e, pytest.mark.full_e2e]
 @pytest.mark.skipif(os.getenv("RUN_FULL_E2E") != "1", reason="set RUN_FULL_E2E=1")
 def test_full_compose_upload_qwen_success_and_failure(tmp_path: Path):
     project = f"video-audit-e2e-{uuid.uuid4().hex[:10]}"
+    port_base = 20000 + int(uuid.uuid4().hex[:4], 16) % 20000
+    api_port = port_base
     temp_data = tmp_path / "data"
     temp_data.mkdir()
     env = os.environ.copy()
     env.update({"DATA_DIR_HOST": str(temp_data),
                 "MILVUS_COLLECTION": f"e2e_{uuid.uuid4().hex}",
-                "QWEN_MOCK_MODE": "sequence"})
-    compose = ["docker", "compose", "--project-name", project, "--env-file", ".env.example",
+                "QWEN_MOCK_MODE": "sequence",
+                "API_PORT": str(api_port),
+                "POSTGRES_PORT": str(port_base + 1),
+                "REDIS_PORT": str(port_base + 2),
+                "MILVUS_PORT": str(port_base + 3),
+                "MILVUS_HEALTH_PORT": str(port_base + 4)})
+    compose = ["docker", "compose", "--project-name", project, "--profile", "app", "--env-file", ".env.example",
                "-f", "compose.yaml", "-f", "compose.e2e.yaml"]
     video = tmp_path / "e2e.mp4"
     subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=96x96:rate=12",
@@ -31,7 +38,7 @@ def test_full_compose_upload_qwen_success_and_failure(tmp_path: Path):
                    capture_output=True)
     try:
         subprocess.run([*compose, "up", "-d", "--build"], check=True, timeout=900, env=env)
-        with httpx.Client(base_url="http://localhost:8000", timeout=10, trust_env=False) as client:
+        with httpx.Client(base_url=f"http://localhost:{api_port}", timeout=10, trust_env=False) as client:
             ready = False
             for _ in range(30):
                 try:

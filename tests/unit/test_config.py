@@ -1,4 +1,7 @@
-"""配置默认值断言（对齐架构文档 9.2）。"""
+"""配置默认值断言。
+
+业务参数对齐架构文档；连接地址固定到 Docker 中间件开发拓扑。
+"""
 from __future__ import annotations
 
 from app.config import Settings
@@ -69,7 +72,10 @@ def test_qwen(clean_settings: Settings) -> None:
     )
     assert clean_settings.dashscope_api_key == ""
     assert clean_settings.force_qwen_review is False
-    assert clean_settings.risk_labels == ["赌博", "色情低俗", "黑产广告", "正常"]
+    assert clean_settings.auto_knowledge_ingest_enabled is True
+    assert clean_settings.auto_knowledge_min_confidence == 0.85
+    assert clean_settings.auto_knowledge_require_manual_confirmation is False
+    assert clean_settings.risk_labels == ["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"]
 
 
 def test_risk_labels_support_json_and_csv(monkeypatch) -> None:
@@ -78,8 +84,8 @@ def test_risk_labels_support_json_and_csv(monkeypatch) -> None:
 
 
 def test_storage(clean_settings: Settings) -> None:
-    assert clean_settings.storage_data_dir == "/data/video-audit"
-    assert clean_settings.data_dir == "/data/video-audit"
+    assert clean_settings.storage_data_dir == "./data"
+    assert clean_settings.data_dir == "./data"
     assert clean_settings.storage_upload_retention_days == 3
     assert clean_settings.storage_frame_retention_days == 1
     assert clean_settings.storage_evidence_retention_days == 180
@@ -88,9 +94,9 @@ def test_storage(clean_settings: Settings) -> None:
 def test_connections(clean_settings: Settings) -> None:
     assert (
         clean_settings.database_url
-        == "postgresql+psycopg2://audit:audit@localhost:5432/video_audit"
+        == "postgresql+psycopg2://audit:audit@localhost:55432/video_audit"
     )
-    assert clean_settings.redis_url == "redis://localhost:6379/0"
+    assert clean_settings.redis_url == "redis://localhost:56379/0"
 
 
 def test_task_progress_mapping() -> None:

@@ -1,6 +1,6 @@
 """应用配置。
 
-默认值严格取自架构设计文档 9.2 节，全部可被环境变量覆盖。
+业务参数默认值取自架构设计文档 9.2 节；本地连接地址固定到 Docker 中间件端口。
 采用 pydantic-settings 扁平结构：每个字段对应一个环境变量（大写形式），
 连接与密钥类字段使用文档约定的环境变量名。
 """
@@ -30,9 +30,9 @@ class Settings(BaseSettings):
 
     # ---- 数据库 / 缓存 / 向量库 ----
     database_url: str = Field(
-        default="postgresql+psycopg2://audit:audit@localhost:5432/video_audit"
+        default="postgresql+psycopg2://audit:audit@localhost:55432/video_audit"
     )
-    redis_url: str = Field(default="redis://localhost:6379/0")
+    redis_url: str = Field(default="redis://localhost:56379/0")
     milvus_uri: str = Field(default="http://localhost:19530")
 
     # ---- 视频限制 ----
@@ -89,10 +89,14 @@ class Settings(BaseSettings):
         default="https://dashscope.aliyuncs.com/compatible-mode/v1"
     )
     qwen_model: str = Field(default="qwen3-vl-plus")
+    qwen_prompt_version: str = Field(default="risk-review-v1")
     force_qwen_review: bool = Field(default=False)
+    auto_knowledge_ingest_enabled: bool = Field(default=True)
+    auto_knowledge_min_confidence: float = Field(default=0.85)
+    auto_knowledge_require_manual_confirmation: bool = Field(default=False)
     # JSON 数组和逗号分隔字符串均支持；“正常”是合法的非风险结论。
     risk_labels: Annotated[list[str], NoDecode] = Field(
-        default=["赌博", "色情低俗", "黑产广告", "正常"],
+        default=["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"],
         validation_alias=AliasChoices("RISK_LABELS", "risk_labels"),
     )
 
@@ -128,7 +132,7 @@ class Settings(BaseSettings):
     # ---- 文件存储 ----
     # DATA_DIR 与 STORAGE_DATA_DIR 均可覆盖
     storage_data_dir: str = Field(
-        default="/data/video-audit",
+        default="./data",
         validation_alias=AliasChoices("DATA_DIR", "STORAGE_DATA_DIR"),
     )
     storage_upload_retention_days: int = Field(default=3)

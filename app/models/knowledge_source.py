@@ -16,6 +16,7 @@ class KnowledgeSource(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    external_source_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source_type: Mapped[str] = mapped_column(String(64), nullable=False)
     label: Mapped[str | None] = mapped_column(String(128), nullable=True)
     reason: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -24,6 +25,7 @@ class KnowledgeSource(Base):
     )
     file_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    desired_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now()

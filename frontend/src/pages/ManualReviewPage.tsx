@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { MediaPlaceholder } from "../components/MediaPlaceholder";
-import { mockApi } from "../services/mockApi";
+import { RISK_LABEL_OPTIONS } from "../riskLabels";
+import { api } from "../services/api";
 import type { AuditDetail, RiskLabel } from "../types";
 
 type ManualDecision = "risk" | "pass" | "continue";
@@ -11,44 +12,95 @@ type ManualDecision = "risk" | "pass" | "continue";
 export function ManualReviewPage() {
   const [detail, setDetail] = useState<AuditDetail | null>(null);
   const [decision, setDecision] = useState<ManualDecision>("risk");
-  const [label, setLabel] = useState<RiskLabel>("赌博");
-  const [reason, setReason] = useState("画面出现博彩下注页面和赔率信息，确认违规。");
+  const [label, setLabel] = useState<RiskLabel>(RISK_LABEL_OPTIONS[0]);
+  const [reason, setReason] = useState("画面命中当前违规审核口径，确认违规。");
   const [addToKnowledge, setAddToKnowledge] = useState(true);
   const [markSimilarCaseWrong, setMarkSimilarCaseWrong] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const applyDetail = useCallback((data: AuditDetail | null) => {
+    setDetail(data);
+    if (data) {
+      setLabel(RISK_LABEL_OPTIONS.includes(data.finalResult.label) ? data.finalResult.label : RISK_LABEL_OPTIONS[0]);
+      setReason(data.finalResult.reason);
+    }
+  }, []);
+
+  const loadTask = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getManualReviewTask();
+      applyDetail(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "人工复核接口连接失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [applyDetail]);
 
   useEffect(() => {
     let mounted = true;
-    mockApi.getAuditDetail("audit_task_004").then((data) => {
-      if (mounted) setDetail(data);
-    });
+    setLoading(true);
+    setError(null);
+    api
+      .getManualReviewTask()
+      .then((data) => {
+        if (!mounted) return;
+        applyDetail(data);
+      })
+      .catch((err) => {
+        if (mounted) setError(err instanceof Error ? err.message : "人工复核接口连接失败");
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [applyDetail]);
 
   const submit = async () => {
     if (!detail) return;
     setSubmitting(true);
-    const result = await mockApi.submitManualReview({
-      videoId: "video_004",
-      decision,
-      label,
-      reason,
-      addToKnowledge,
-      markSimilarCaseWrong,
-    });
-    setMessage(result.message);
-    setSubmitting(false);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await api.submitManualReview({
+        videoId: detail.task.videoId,
+        decision,
+        label,
+        reason,
+        addToKnowledge,
+        markSimilarCaseWrong,
+      });
+      setMessage(result.message);
+      await loadTask();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "复核提交失败");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  if (!detail) return <div className="loading">正在加载人工复核任务...</div>;
+  if (loading) return <div className="loading">正在加载人工复核任务...</div>;
+  if (error && !detail) return <div className="loading">{error}</div>;
+  if (!detail) {
+    return (
+      <>
+        <div className="loading">暂无待人工复核任务</div>
+        {message && <div className="toast">{message}</div>}
+      </>
+    );
+  }
 
   return (
     <div className="manual-page">
       <Card>
-        <h2 className="large-title">人工复核任务 · video_004</h2>
+        <h2 className="large-title">人工复核任务 · {detail.task.videoId}</h2>
         <p>自动结果保留用于评估；人工结果覆盖最终结论。</p>
         <div className="toolbar left">
           <Badge tone="manual">置信度低</Badge>
@@ -60,18 +112,31 @@ export function ManualReviewPage() {
       <Card title="自动审核快照">
         <div className="toolbar left">
           <Badge tone="manual">manual_review</Badge>
-          <Badge tone="qwen">rule_score 0.61</Badge>
-          <Badge tone="processing">hit 1/5</Badge>
+          <Badge tone="qwen">rule_score {detail.finalResult.ruleScore.toFixed(2)}</Badge>
+          <Badge tone="processing">
+            hit {detail.finalResult.hitFrameCount}/{detail.finalResult.totalFrameCount}
+          </Badge>
         </div>
-        <p>图片过滤后有效关键帧不足；复核提交时可加入知识库或标记相似案例错误。</p>
+        <p>{detail.finalResult.reason}</p>
       </Card>
 
       <Card title="证据与相似案例">
         <div className="review-image-grid">
-          <MediaPlaceholder label="待审核关键帧" />
-          <MediaPlaceholder label="历史相似案例" />
+          {detail.evidenceFrames[0]?.imageUrl ? (
+            <img alt="待审核关键帧" className="media-image" src={detail.evidenceFrames[0].imageUrl} />
+          ) : (
+            <MediaPlaceholder label="待审核关键帧" />
+          )}
+          {detail.similarCases[0]?.imageUrl ? (
+            <img alt="历史相似案例" className="media-image" src={detail.similarCases[0].imageUrl} />
+          ) : (
+            <MediaPlaceholder label="历史相似案例" />
+          )}
         </div>
-        <p>相似度 0.84 · 标签候选：赌博 / 黑产广告 · 清晰度分数 58</p>
+        <p>
+          相似度 {detail.finalResult.maxSimilarity.toFixed(2)} · 标签候选：{detail.finalResult.label} · 证据帧{" "}
+          {detail.evidenceFrames.length} 张
+        </p>
       </Card>
 
       <Card title="复核结论">
@@ -95,9 +160,11 @@ export function ManualReviewPage() {
         <label className="form-row">
           违规标签
           <select value={label} onChange={(event) => setLabel(event.target.value as RiskLabel)}>
-            <option value="赌博">赌博</option>
-            <option value="色情低俗">色情低俗</option>
-            <option value="黑产广告">黑产广告</option>
+            {RISK_LABEL_OPTIONS.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
           </select>
         </label>
 
@@ -119,11 +186,12 @@ export function ManualReviewPage() {
       </Card>
 
       <div className="manual-footer">
-        <Button>取消</Button>
+        <Button onClick={() => applyDetail(detail)}>取消</Button>
         <Button disabled={submitting} onClick={submit} variant="primary">
           {submitting ? "提交中..." : "提交复核结果"}
         </Button>
       </div>
+      {error && <div className="status-message error">{error}</div>}
       {message && <div className="toast">{message}</div>}
     </div>
   );

@@ -149,6 +149,27 @@ def skip_step(session: Session, task_id: str, step: str, detail: dict | None = N
         status="skipped", detail=detail, finished_at=datetime.now(timezone.utc).replace(tzinfo=None)))
 
 
+def reset_steps(
+    session: Session,
+    task_id: str,
+    steps: list[str],
+    detail: dict | None = None,
+) -> None:
+    """将指定步骤重置为可重新 claim 的失败态。"""
+    if not steps:
+        return
+    session.execute(
+        update(TaskStepLog)
+        .where(TaskStepLog.task_id == task_id, TaskStepLog.step.in_(steps))
+        .values(
+            status="failed",
+            detail=detail or {"retry_requested": True},
+            duration_ms=None,
+            finished_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+    )
+
+
 def is_step_completed(session: Session, task_id: str, step: str) -> bool:
     """判断某步骤是否已完成（用于幂等跳过）。"""
     stmt = (

@@ -16,7 +16,8 @@ def test_extract_frame_command_and_resize(tmp_path):
         result = extract_frame("video.mp4", 2.5, tmp_path)
     assert result == output
     assert Image.open(result).size == (1280, 360)
-    assert mocked.call_args.args[0][:6] == ["ffmpeg", "-i", "video.mp4", "-ss", "2.5", "-frames:v"]
+    assert mocked.call_args.args[0][:7] == ["ffmpeg", "-nostdin", "-i", "video.mp4", "-ss", "2.5", "-frames:v"]
+    assert mocked.call_args.kwargs["stdin"] is subprocess.DEVNULL
 
 
 def test_extract_frames_batch_and_empty_error(tmp_path):

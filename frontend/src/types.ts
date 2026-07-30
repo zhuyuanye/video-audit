@@ -21,13 +21,23 @@ export type DecisionSource =
   | "vector_rule"
   | "qwen_vl"
   | "manual_review"
-  | "system_fallback";
+  | "system_fallback"
+  | (string & {});
 
-export type RiskLabel = "赌博" | "色情低俗" | "黑产广告" | "正常" | "证据不足";
+export type RiskLabel =
+  | "夸大宣传"
+  | "违背社会良好风尚"
+  | "无科学事实依据"
+  | "性感低俗"
+  | "暴恐"
+  | "正常"
+  | "证据不足"
+  | (string & {});
 
 export interface AuditTask {
   taskId: string;
   videoId: string;
+  externalVideoId: string | null;
   filename: string;
   durationSeconds: number | null;
   status: TaskStatus;
@@ -39,6 +49,7 @@ export interface AuditTask {
   durationMs: number | null;
   currentStep: string;
   error?: string | null;
+  forceQwenReview: boolean;
 }
 
 export interface DashboardSummary {
@@ -53,11 +64,13 @@ export interface DashboardSummary {
 
 export interface EvidenceFrame {
   frameId: number;
+  frameIndex: number | null;
   timestamp: number;
   blurScore: number;
   similarity: number;
   hitLabel: RiskLabel;
   similarCaseId: string;
+  imageUrl: string | null;
 }
 
 export interface SimilarCase {
@@ -65,6 +78,7 @@ export interface SimilarCase {
   label: RiskLabel;
   similarity: number;
   reason: string;
+  imageUrl: string | null;
 }
 
 export interface AggregationLabel {
@@ -82,6 +96,9 @@ export interface TaskStep {
 export interface AuditDetail {
   task: AuditTask;
   video: {
+    videoUrl: string | null;
+    externalVideoId: string | null;
+    callbackUrl: string | null;
     width: number;
     height: number;
     frameRate: string;
@@ -119,7 +136,8 @@ export type KnowledgeStatus =
   | "enabled"
   | "disabled"
   | "failed"
-  | "deleted";
+  | "deleted"
+  | (string & {});
 
 export interface KnowledgeItem {
   sourceId: string;
@@ -132,6 +150,7 @@ export interface KnowledgeItem {
   status: KnowledgeStatus;
   enabled: boolean;
   externalSourceId: string;
+  previewUrl: string | null;
   createdAt: string;
 }
 
@@ -140,6 +159,7 @@ export interface KnowledgeSummary {
   processing: number;
   disabled: number;
   failed: number;
+  deleted: number;
   modelVersion: string;
   collection: string;
 }
@@ -175,6 +195,7 @@ export interface SystemConfig {
   qwen: {
     enabled: boolean;
     model: string;
+    promptVersion: string;
     triggerMinScore: number;
     triggerMaxScore: number;
     timeoutSeconds: number;
@@ -185,4 +206,5 @@ export interface SystemConfig {
   };
   labels: RiskLabel[];
   health: SystemHealth[];
+  draftSavedAt: string | null;
 }
