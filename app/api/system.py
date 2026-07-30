@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from app.config import Settings
 from app.dependencies import get_settings_dep
 from app.schemas.management import (
+    AudioConfigSnapshot,
     FrameConfigSnapshot,
     QwenConfigSnapshot,
     SystemConfigDraftResponse,
@@ -22,6 +23,15 @@ from app.schemas.management import (
 )
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
+
+
+def _audio_health_item(settings: Settings) -> SystemHealthItem:
+    detail = f"{settings.audio_asr_provider} / audio_queue"
+    if not settings.audio_review_enabled or settings.audio_asr_provider == "disabled":
+        return SystemHealthItem(name="音频审核", detail=detail, state="warn")
+    if not settings.dashscope_api_key or settings.dashscope_api_key == "CHANGE_ME_API_KEY":
+        return SystemHealthItem(name="音频审核", detail=f"{detail} / missing key", state="failed")
+    return SystemHealthItem(name="音频审核", detail=detail, state="ok")
 
 
 @router.get("/health", response_model=list[SystemHealthItem])
@@ -45,7 +55,7 @@ def get_health(settings: Settings = Depends(get_settings_dep)) -> list[SystemHea
 
         redis_client = get_redis()
         if redis_client.ping():
-            items.append(SystemHealthItem(name="Redis 队列", detail="audit_queue / qwen_queue", state="ok"))
+            items.append(SystemHealthItem(name="Redis 队列", detail="audit_queue / audio_queue / qwen_queue", state="ok"))
         else:
             raise RuntimeError("redis ping failed")
     except Exception:
@@ -64,6 +74,7 @@ def get_health(settings: Settings = Depends(get_settings_dep)) -> list[SystemHea
         items.append(SystemHealthItem(name="Milvus", detail=settings.milvus_collection, state="failed"))
 
     items.append(SystemHealthItem(name="Qwen-VL", detail="外部 API 不在 ready 中调用", state="warn"))
+    items.append(_audio_health_item(settings))
     return items
 
 
@@ -106,14 +117,25 @@ def _runtime_config(settings: Settings, health: list[SystemHealthItem] | None = 
             max_images=settings.qwen_maximum_images,
             force_qwen_review=settings.force_qwen_review,
         ),
+        audio=AudioConfigSnapshot(
+            enabled=settings.audio_review_enabled,
+            required=settings.audio_required,
+            asr_provider=settings.audio_asr_provider,
+            asr_model=settings.audio_asr_model,
+            timeout_seconds=settings.audio_asr_timeout_seconds,
+            max_retries=settings.audio_asr_maximum_retries,
+            sample_rate=settings.audio_sample_rate,
+            channels=settings.audio_channels,
+        ),
         labels=settings.risk_labels,
         health=health
         or [
             SystemHealthItem(name="API live", detail="进程存活", state="ok"),
             SystemHealthItem(name="PostgreSQL", detail="见 /health/ready", state="warn"),
-            SystemHealthItem(name="Redis 队列", detail="audit_queue / qwen_queue", state="warn"),
+            SystemHealthItem(name="Redis 队列", detail="audit_queue / audio_queue / qwen_queue", state="warn"),
             SystemHealthItem(name="Milvus", detail=settings.milvus_collection, state="warn"),
             SystemHealthItem(name="Qwen-VL", detail="外部 API 不在 ready 中调用", state="warn"),
+            _audio_health_item(settings),
         ],
     )
 
@@ -142,6 +164,10 @@ def _validate_draft(payload: SystemConfigSnapshot) -> None:
         raise HTTPException(422, "similarity thresholds are invalid")
     if not 0 <= payload.qwen.trigger_min_score <= payload.qwen.trigger_max_score <= 1:
         raise HTTPException(422, "Qwen trigger interval is invalid")
+    if payload.audio.asr_provider not in {"disabled", "qwen_asr"}:
+        raise HTTPException(422, "audio ASR provider is invalid")
+    if payload.audio.sample_rate < 8000 or payload.audio.channels not in {1, 2}:
+        raise HTTPException(422, "audio extraction config is invalid")
     labels = [label.strip() for label in payload.labels if label.strip()]
     if not labels or "正常" not in labels:
         raise HTTPException(422, "labels must include 正常")

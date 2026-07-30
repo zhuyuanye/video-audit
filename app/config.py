@@ -94,6 +94,32 @@ class Settings(BaseSettings):
     auto_knowledge_ingest_enabled: bool = Field(default=True)
     auto_knowledge_min_confidence: float = Field(default=0.85)
     auto_knowledge_require_manual_confirmation: bool = Field(default=False)
+
+    # ---- 音频审核 ----
+    audio_review_enabled: bool = Field(default=True)
+    audio_required: bool = Field(default=True)
+    audio_asr_provider: str = Field(default="qwen_asr")
+    audio_asr_model: str = Field(default="qwen3-asr-flash")
+    audio_asr_base_url: str = Field(default="")
+    audio_asr_timeout_seconds: int = Field(default=60)
+    audio_asr_maximum_retries: int = Field(
+        default=3,
+        validation_alias=AliasChoices("AUDIO_ASR_MAX_RETRIES", "AUDIO_ASR_MAXIMUM_RETRIES"),
+    )
+    audio_sample_rate: int = Field(default=16000)
+    audio_channels: int = Field(default=1)
+    audio_maximum_bytes: int = Field(default=15 * 1024 * 1024)
+    audio_prompt_version: str = Field(default="audio-risk-v1")
+    audio_risk_keywords: Annotated[dict[str, list[str]], NoDecode] = Field(
+        default={
+            "夸大宣传": ["包治", "根治", "百分百有效", "稳赚", "保证收益"],
+            "违背社会良好风尚": ["歧视", "羞辱", "拜金", "嫌贫爱富"],
+            "无科学事实依据": ["偏方", "神药", "排毒治百病", "没有副作用"],
+            "性感低俗": ["裸聊", "约炮", "成人视频", "低俗诱导"],
+            "暴恐": ["炸弹", "恐怖袭击", "杀人", "血腥"],
+        },
+        validation_alias=AliasChoices("AUDIO_RISK_KEYWORDS", "audio_risk_keywords"),
+    )
     # JSON 数组和逗号分隔字符串均支持；“正常”是合法的非风险结论。
     risk_labels: Annotated[list[str], NoDecode] = Field(
         default=["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"],
@@ -117,6 +143,37 @@ class Settings(BaseSettings):
             raise ValueError("RISK_LABELS must be a non-empty list of strings")
         return list(dict.fromkeys(item.strip() for item in value))
 
+    @field_validator("audio_asr_provider")
+    @classmethod
+    def validate_audio_asr_provider(cls, value: str) -> str:
+        provider = value.strip().lower()
+        if provider not in {"disabled", "qwen_asr"}:
+            raise ValueError("AUDIO_ASR_PROVIDER must be disabled or qwen_asr")
+        return provider
+
+    @field_validator("audio_risk_keywords", mode="before")
+    @classmethod
+    def parse_audio_risk_keywords(cls, value: object) -> dict[str, list[str]]:
+        import json
+
+        if isinstance(value, str):
+            value = json.loads(value)
+        if not isinstance(value, dict):
+            raise ValueError("AUDIO_RISK_KEYWORDS must be a JSON object")
+        parsed: dict[str, list[str]] = {}
+        for label, keywords in value.items():
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("audio keyword labels must be non-empty strings")
+            if isinstance(keywords, str):
+                items = [item.strip() for item in keywords.split(",") if item.strip()]
+            elif isinstance(keywords, list):
+                items = [str(item).strip() for item in keywords if str(item).strip()]
+            else:
+                raise ValueError("audio keyword values must be string lists")
+            if items:
+                parsed[label.strip()] = list(dict.fromkeys(items))
+        return parsed
+
     @property
     def allowed_risk_labels(self) -> frozenset[str]:
         return frozenset(self.risk_labels)
@@ -128,6 +185,14 @@ class Settings(BaseSettings):
     @property
     def qwen_max_concurrency(self) -> int:
         return self.qwen_maximum_concurrency
+
+    @property
+    def audio_asr_retries(self) -> int:
+        return self.audio_asr_maximum_retries
+
+    @property
+    def resolved_audio_asr_base_url(self) -> str:
+        return self.audio_asr_base_url or self.qwen_base_url
 
     # ---- 文件存储 ----
     # DATA_DIR 与 STORAGE_DATA_DIR 均可覆盖

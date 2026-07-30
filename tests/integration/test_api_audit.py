@@ -71,14 +71,16 @@ def test_upload_rejects_extension_and_cleans_oversize(tmp_path):
 def test_retry_routes_qwen_and_audit_separately(tmp_path):
     client, Session, calls = _client(tmp_path)
     with Session() as session:
-        for task_id, step in (("q", "qwen_review"), ("a", "extracting")):
+        for task_id, step in (("q", "qwen_review"), ("x", "audio_review"), ("a", "extracting")):
             video_id = task_id * 32
             session.add(AuditVideo(video_id=video_id, stored_path="/tmp/x", status="failed"))
             session.add(AuditTask(task_id=task_id, video_id=video_id, status="failed", current_step=step))
         session.commit()
     assert client.post("/api/v1/audit/tasks/q/retry").status_code == 200
+    assert client.post("/api/v1/audit/tasks/x/retry").status_code == 200
     assert client.post("/api/v1/audit/tasks/a/retry").status_code == 200
-    assert calls[-2][1] == "qwen_queue"
+    assert calls[-3][1] == "qwen_queue"
+    assert calls[-2][1] == "audio_queue"
     assert calls[-1][1] == "audit_queue"
     app.dependency_overrides.clear()
 

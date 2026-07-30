@@ -35,6 +35,7 @@ def test_qwen_worker_injects_redis_and_completes(monkeypatch):
                         lambda *args, **kwargs: type("Claim", (), {"claimed": True})())
     monkeypatch.setattr(qwen_worker.result_repository, "get_by_video_id", lambda s, v: stored)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.audio_repository, "get_by_video_id", lambda s, v: None)
     upserted = {}
     monkeypatch.setattr(qwen_worker.result_repository, "upsert_result",
                         lambda *a, **kw: upserted.update(kw))
@@ -76,6 +77,7 @@ def test_qwen_worker_auto_ingests_high_confidence_risk(monkeypatch):
                         lambda *args, **kwargs: SimpleNamespace(claimed=True))
     monkeypatch.setattr(qwen_worker.result_repository, "get_by_video_id", lambda s, v: stored)
     monkeypatch.setattr(qwen_worker.result_repository, "get_manual_review_by_video", lambda s, v: None)
+    monkeypatch.setattr(qwen_worker.audio_repository, "get_by_video_id", lambda s, v: None)
     monkeypatch.setattr(qwen_worker.result_repository, "upsert_result", lambda *a, **kw: None)
     monkeypatch.setattr(qwen_worker.task_repository, "update_status", lambda *a, **kw: None)
     monkeypatch.setattr(qwen_worker.task_repository, "complete_step", lambda *a, **kw: None)

@@ -89,6 +89,23 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
   if (error && !detail) return <div className="loading">{error}</div>;
   if (!detail) return <div className="loading">正在加载审核详情...</div>;
   const retryableSteps = detail.steps.filter((step) => !["pending", "completed"].includes(step.name));
+  const audioReviewed = detail.audioResult?.status === "completed";
+  const audioBadgeText = detail.audioResult
+    ? detail.audioResult.risk
+      ? "音频疑似违规"
+      : detail.audioResult.needHumanReview
+        ? "需要人工复核"
+        : audioReviewed
+          ? "音频正常"
+          : "音频未审核"
+    : "";
+  const audioBadgeTone = detail.audioResult?.risk
+    ? "risk"
+    : detail.audioResult?.needHumanReview
+      ? "manual"
+      : audioReviewed
+        ? "pass"
+        : "neutral";
 
   return (
     <>
@@ -167,6 +184,37 @@ export function AuditDetailPage({ taskId, onNavigate }: AuditDetailPageProps) {
           </div>
         </Card>
       </div>
+
+      {detail.audioResult && (
+        <Card title="音频审核">
+          <div className="decision-row">
+            <div className="decision-score audio-score">
+              {!audioReviewed || detail.audioResult.confidence === null ? "-" : detail.audioResult.confidence.toFixed(2)}
+            </div>
+            <Badge tone={audioBadgeTone}>{audioBadgeText}</Badge>
+          </div>
+          <div className="toolbar left">
+            <Badge tone="processing">{detail.audioResult.provider}</Badge>
+            <Badge tone="neutral">{detail.audioResult.status}</Badge>
+            <Badge tone={audioReviewed && detail.audioResult.label === "正常" ? "pass" : "manual"}>
+              {audioReviewed ? detail.audioResult.label || "-" : "未审核"}
+            </Badge>
+          </div>
+          <p>{detail.audioResult.reason}</p>
+          <div className="audio-transcript">
+            {audioReviewed ? detail.audioResult.transcript || "暂无可展示转写文本" : "ASR 未执行，暂无可展示转写文本"}
+          </div>
+          {detail.audioResult.evidenceSegments.length > 0 && (
+            <div className="case-list audio-segments">
+              {detail.audioResult.evidenceSegments.map((segment, index) => (
+                <span key={`${segment.keyword}-${index}`}>
+                  {segment.keyword || "片段"} · {segment.text}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       <div className="detail-secondary-grid">
         <Card title="关键证据帧（1～3 张）">

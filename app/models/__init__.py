@@ -13,6 +13,7 @@ class Base(DeclarativeBase):
 
 # Base 已定义，现在安全导入各模型（它们会 from app.models import Base）
 from app.models.audit_frame import AuditFrame, AuditHit  # noqa: E402
+from app.models.audit_audio import AuditAudio, AudioCallLog  # noqa: E402
 from app.models.audit_result import AuditResult, ManualReview  # noqa: E402
 from app.models.audit_task import AuditTask, TaskStepLog  # noqa: E402
 from app.models.audit_video import AuditVideo  # noqa: E402
@@ -27,6 +28,8 @@ __all__ = [
     "AuditVideo",
     "AuditFrame",
     "AuditHit",
+    "AuditAudio",
+    "AudioCallLog",
     "AuditResult",
     "ManualReview",
     "KnowledgeSource",

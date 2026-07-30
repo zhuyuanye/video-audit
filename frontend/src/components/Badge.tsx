@@ -16,6 +16,7 @@ export function taskStatusTone(status: TaskStatus): BadgeTone {
   if (status === "failed") return "failed";
   if (status === "manual_review") return "manual";
   if (status === "reviewing") return "qwen";
+  if (status === "audio_reviewing") return "processing";
   if (status === "pending") return "neutral";
   return "processing";
 }

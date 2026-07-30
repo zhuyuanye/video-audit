@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
+from app.models.audit_audio import AuditAudio
 from app.models.audit_frame import AuditFrame, AuditHit
 from app.models.audit_result import AuditResult
 from app.models.audit_task import AuditTask, TaskStatus, TaskStepLog
@@ -26,6 +27,8 @@ from app.repositories import task_repository
 from app.schemas.audit import AuditAccepted, AuditTaskResponse, RetryAccepted
 from app.schemas.management import (
     AggregationLabelItem,
+    AudioEvidenceSegmentSummary,
+    AudioResultSummary,
     AuditTaskDetailResponse,
     AuditTaskListItem,
     AuditTaskPage,
@@ -50,6 +53,7 @@ _PROCESSING_STATUSES = {
     TaskStatus.embedding.value,
     TaskStatus.searching.value,
     TaskStatus.aggregating.value,
+    TaskStatus.audio_reviewing.value,
     TaskStatus.reviewing.value,
 }
 _STEP_ORDER = [
@@ -59,6 +63,7 @@ _STEP_ORDER = [
     TaskStatus.embedding.value,
     TaskStatus.searching.value,
     TaskStatus.aggregating.value,
+    "audio_review",
     TaskStatus.reviewing.value,
     TaskStatus.completed.value,
 ]
@@ -69,6 +74,8 @@ _RETRY_STEP_ORDER = [
     TaskStatus.searching.value,
     TaskStatus.aggregating.value,
     "qwen_input",
+    "audio_dispatch",
+    "audio_review",
     "qwen_dispatch",
     TaskStatus.reviewing.value,
     "qwen_review",
@@ -80,6 +87,7 @@ _STEP_LABELS = {
     TaskStatus.embedding.value: "CLIP 向量",
     TaskStatus.searching.value: "Milvus 检索",
     TaskStatus.aggregating.value: "帧级聚合",
+    "audio_review": "音频审核",
     TaskStatus.reviewing.value: "Qwen-VL 复核",
     TaskStatus.completed.value: "结果生成",
 }
@@ -336,12 +344,53 @@ def _qwen_summary(db: Session, task: AuditTask) -> QwenResultSummary | None:
     )
 
 
-def _task_detail(db: Session, task: AuditTask, video: AuditVideo, result: AuditResult | None) -> AuditTaskDetailResponse:
+def _audio_summary(audio: AuditAudio | None) -> AudioResultSummary | None:
+    if audio is None:
+        return None
+    skipped = audio.status in {"skipped", "disabled"} or audio.provider == "disabled"
+    segments: list[AudioEvidenceSegmentSummary] = []
+    if isinstance(audio.evidence_segments, list):
+        for item in audio.evidence_segments:
+            if not isinstance(item, dict):
+                continue
+            segments.append(
+                AudioEvidenceSegmentSummary(
+                    start=item.get("start"),
+                    end=item.get("end"),
+                    text=item.get("text"),
+                    label=item.get("label"),
+                    keyword=item.get("keyword"),
+                )
+            )
+    return AudioResultSummary(
+        status=audio.status,
+        provider=audio.provider,
+        model=audio.model,
+        prompt_version=audio.prompt_version,
+        language=audio.language,
+        transcript=audio.transcript,
+        risk=None if skipped else audio.risk,
+        label=None if skipped else audio.label,
+        reason=audio.reason,
+        confidence=None if skipped else audio.confidence,
+        need_human_review=audio.need_human_review,
+        evidence_segments=segments,
+    )
+
+
+def _task_detail(
+    db: Session,
+    task: AuditTask,
+    video: AuditVideo,
+    result: AuditResult | None,
+    audio: AuditAudio | None = None,
+) -> AuditTaskDetailResponse:
     return AuditTaskDetailResponse(
         task=_task_item(task, video, result),
         video=_video_metadata(video),
         final_result=_result_snapshot(result),
         qwen_result=_qwen_summary(db, task),
+        audio_result=_audio_summary(audio),
         evidence_frames=_evidence_frames(db, video.video_id, result),
         similar_cases=_similar_cases(result),
         aggregation=_aggregation(db, video.video_id, result),
@@ -419,15 +468,16 @@ def list_tasks(
 @router.get("/tasks/{task_id}/detail", response_model=AuditTaskDetailResponse)
 def get_task_detail(task_id: str, db: Session = Depends(get_db)) -> AuditTaskDetailResponse:
     row = db.execute(
-        select(AuditTask, AuditVideo, AuditResult)
+        select(AuditTask, AuditVideo, AuditResult, AuditAudio)
         .join(AuditVideo, AuditTask.video_id == AuditVideo.video_id)
         .outerjoin(AuditResult, AuditResult.video_id == AuditTask.video_id)
+        .outerjoin(AuditAudio, AuditAudio.video_id == AuditTask.video_id)
         .where(AuditTask.task_id == task_id)
     ).first()
     if row is None:
         raise HTTPException(404, "task not found")
-    task, video, result = row
-    return _task_detail(db, task, video, result)
+    task, video, result, audio = row
+    return _task_detail(db, task, video, result, audio)
 
 
 @router.post("/videos", response_model=AuditAccepted, status_code=status.HTTP_202_ACCEPTED)
@@ -510,8 +560,14 @@ def retry_task(task_id: str, db: Session = Depends(get_db), redis=Depends(get_re
         qwen_stage = (task.current_step or "").lower() in {
             "reviewing", "qwen", "qwen_dispatch", "qwen_review", "qwen_dispatching"
         }
+        audio_stage = (task.current_step or "").lower() in {"audio_review", "audio_dispatch", "audio_reviewing"}
         if qwen_stage:
             _enqueue(redis, "qwen_queue", "app.workers.qwen_worker", "process_qwen_review", task_id)
+        elif audio_stage:
+            if (task.current_step or "").lower() == "audio_review":
+                _enqueue(redis, "audio_queue", "app.workers.audio_worker", "process_audio_review", task_id)
+            else:
+                _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
         else:
             _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
     except Exception as exc:
@@ -536,7 +592,12 @@ def retry_task_step(
     index = _RETRY_STEP_ORDER.index(step)
     reset = _RETRY_STEP_ORDER[index:]
     task_repository.reset_steps(db, task_id, reset, {"retry_requested_from": step})
-    status_value = TaskStatus.reviewing if step.startswith("qwen") else TaskStatus(step)
+    if step.startswith("qwen"):
+        status_value = TaskStatus.reviewing
+    elif step in {"audio_review", "audio_dispatch"}:
+        status_value = TaskStatus.audio_reviewing
+    else:
+        status_value = TaskStatus(step)
     task_repository.update_status(
         db,
         task_id,
@@ -549,6 +610,8 @@ def retry_task_step(
     try:
         if step == "qwen_review":
             _enqueue(redis, "qwen_queue", "app.workers.qwen_worker", "process_qwen_review", task_id)
+        elif step == "audio_review":
+            _enqueue(redis, "audio_queue", "app.workers.audio_worker", "process_audio_review", task_id)
         else:
             _enqueue(redis, "audit_queue", "app.workers.audit_worker", "process_audit_task", task_id)
     except Exception as exc:
@@ -575,6 +638,7 @@ def get_result(video_id: str, db: Session = Depends(get_db)) -> AuditResultRespo
     result = db.execute(select(AuditResult).where(AuditResult.video_id == video_id)).scalar_one_or_none()
     if result is None:
         raise HTTPException(404, "result not found")
+    audio = db.execute(select(AuditAudio).where(AuditAudio.video_id == video_id)).scalar_one_or_none()
     def controlled_evidence(raw: object) -> list[Evidence] | None:
         if not isinstance(raw, list):
             return None
@@ -599,7 +663,9 @@ def get_result(video_id: str, db: Session = Depends(get_db)) -> AuditResultRespo
            "total_frame_count": result.total_frame_count, "hit_frame_count": result.hit_frame_count,
            "max_similarity": result.max_similarity, "candidate_label": result.candidate_label,
            "evidence_frames": controlled_evidence(result.evidence_frames),
-           "similar_cases": result.similar_cases, "created_at": result.created_at}
+           "similar_cases": result.similar_cases,
+           "audio_result": _audio_summary(audio).model_dump(mode="json") if audio else None,
+           "created_at": result.created_at}
     return AuditResultResponse.model_validate(raw)
 
 

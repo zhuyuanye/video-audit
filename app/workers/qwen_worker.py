@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.models.audit_task import TaskStatus
 from app.models.qwen_call_log import QwenCallLog
-from app.repositories import result_repository, task_repository
+from app.repositories import audio_repository, result_repository, task_repository
 from app.services.decision_service import ManualReviewDecision, decide
 
 
@@ -115,7 +115,11 @@ def process_qwen_review(task_id: str) -> None:
                                       candidate_label=stored.candidate_label,
                                       similar_cases=stored.similar_cases or [])
             fields = _result_fields(reviewed)
+            audio_result = audio_repository.get_by_video_id(session, task.video_id)
             decision = decide(qwen_result=reviewed,
+                              audio_result=audio_result,
+                              audio_failed=bool(audio_result is not None and audio_result.status == "failed"),
+                              audio_required=getattr(settings, "audio_required", False),
                               is_high_confidence=not fields["need_human_review"],
                               valid_frame_count=len(paths),
                               # Qwen's evidence field is explanatory text/IDs;

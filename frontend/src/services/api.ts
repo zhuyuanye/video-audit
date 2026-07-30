@@ -20,6 +20,7 @@ const knownTaskStatuses: TaskStatus[] = [
   "embedding",
   "searching",
   "aggregating",
+  "audio_reviewing",
   "reviewing",
   "completed",
   "failed",
@@ -174,11 +175,32 @@ function mapDetail(raw: RawAuditDetail): AuditDetail {
       confidence: final?.confidence ?? task.confidence ?? 0,
       evidence: raw.qwen_result?.status ? [`Qwen 调用状态：${raw.qwen_result.status}`] : ["尚无 Qwen 调用日志"],
     },
+    audioResult: raw.audio_result
+      ? {
+          status: raw.audio_result.status || "-",
+          provider: raw.audio_result.provider || "-",
+          model: raw.audio_result.model || "-",
+          language: raw.audio_result.language ?? null,
+          transcript: raw.audio_result.transcript || "",
+          risk: raw.audio_result.risk ?? null,
+          label: raw.audio_result.label ? (raw.audio_result.label as RiskLabel) : null,
+          reason: raw.audio_result.reason || "-",
+          confidence: raw.audio_result.confidence ?? null,
+          needHumanReview: raw.audio_result.need_human_review ?? false,
+          evidenceSegments: (raw.audio_result.evidence_segments || []).map((segment) => ({
+            start: segment.start ?? null,
+            end: segment.end ?? null,
+            text: segment.text || "",
+            label: segment.label ? (segment.label as RiskLabel) : null,
+            keyword: segment.keyword || null,
+          })),
+        }
+      : null,
     evidenceFrames,
     similarCases,
     aggregation,
     steps: raw.steps.map((step) => ({
-      name: asTaskStatus(step.name),
+      name: step.name === "audio_review" ? "audio_review" : asTaskStatus(step.name),
       label: step.label,
       state: step.state,
       durationSeconds: step.duration_seconds ?? undefined,
@@ -261,6 +283,16 @@ function mapConfig(raw: RawSystemConfig, health: SystemHealth[] = raw.health): S
       maxImages: raw.qwen.max_images,
       forceQwenReview: raw.qwen.force_qwen_review,
     },
+    audio: {
+      enabled: raw.audio.enabled,
+      required: raw.audio.required,
+      asrProvider: raw.audio.asr_provider,
+      asrModel: raw.audio.asr_model,
+      timeoutSeconds: raw.audio.timeout_seconds,
+      maxRetries: raw.audio.max_retries,
+      sampleRate: raw.audio.sample_rate,
+      channels: raw.audio.channels,
+    },
     labels: raw.labels as RiskLabel[],
     health,
     draftSavedAt: raw.draft_saved_at ?? null,
@@ -309,6 +341,16 @@ function toRawConfig(config: SystemConfig): RawSystemConfig {
       max_concurrency: config.qwen.maxConcurrency,
       max_images: config.qwen.maxImages,
       force_qwen_review: config.qwen.forceQwenReview,
+    },
+    audio: {
+      enabled: config.audio.enabled,
+      required: config.audio.required,
+      asr_provider: config.audio.asrProvider,
+      asr_model: config.audio.asrModel,
+      timeout_seconds: config.audio.timeoutSeconds,
+      max_retries: config.audio.maxRetries,
+      sample_rate: config.audio.sampleRate,
+      channels: config.audio.channels,
     },
     labels: config.labels,
     health: config.health,
@@ -549,6 +591,26 @@ interface RawAuditDetail {
     status: string | null;
     retry_count: number | null;
   } | null;
+  audio_result: {
+    status: string | null;
+    provider: string | null;
+    model: string | null;
+    prompt_version: string | null;
+    language: string | null;
+    transcript: string | null;
+    risk: boolean | null;
+    label: string | null;
+    reason: string | null;
+    confidence: number | null;
+    need_human_review: boolean;
+    evidence_segments: Array<{
+      start: number | null;
+      end: number | null;
+      text: string | null;
+      label: string | null;
+      keyword: string | null;
+    }>;
+  } | null;
   evidence_frames: Array<{
     frame_id: number | string;
     frame_index: number | null;
@@ -632,6 +694,16 @@ interface RawSystemConfig {
     max_concurrency: number;
     max_images: number;
     force_qwen_review: boolean;
+  };
+  audio: {
+    enabled: boolean;
+    required: boolean;
+    asr_provider: string;
+    asr_model: string;
+    timeout_seconds: number;
+    max_retries: number;
+    sample_rate: number;
+    channels: number;
   };
   labels: string[];
   health: SystemHealth[];

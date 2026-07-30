@@ -46,6 +46,16 @@ x-runtime-environment: &runtime-environment
   AUTO_KNOWLEDGE_INGEST_ENABLED: ${AUTO_KNOWLEDGE_INGEST_ENABLED:-true}
   AUTO_KNOWLEDGE_MIN_CONFIDENCE: ${AUTO_KNOWLEDGE_MIN_CONFIDENCE:-0.85}
   AUTO_KNOWLEDGE_REQUIRE_MANUAL_CONFIRMATION: ${AUTO_KNOWLEDGE_REQUIRE_MANUAL_CONFIRMATION:-false}
+  AUDIO_REVIEW_ENABLED: ${AUDIO_REVIEW_ENABLED:-true}
+  AUDIO_REQUIRED: ${AUDIO_REQUIRED:-true}
+  AUDIO_ASR_PROVIDER: ${AUDIO_ASR_PROVIDER:-qwen_asr}
+  AUDIO_ASR_MODEL: ${AUDIO_ASR_MODEL:-qwen3-asr-flash}
+  AUDIO_ASR_BASE_URL: ${AUDIO_ASR_BASE_URL:-}
+  AUDIO_ASR_TIMEOUT_SECONDS: ${AUDIO_ASR_TIMEOUT_SECONDS:-60}
+  AUDIO_ASR_MAX_RETRIES: ${AUDIO_ASR_MAX_RETRIES:-3}
+  AUDIO_SAMPLE_RATE: ${AUDIO_SAMPLE_RATE:-16000}
+  AUDIO_CHANNELS: ${AUDIO_CHANNELS:-1}
+  AUDIO_MAXIMUM_BYTES: ${AUDIO_MAXIMUM_BYTES:-15728640}
   STORAGE_UPLOAD_RETENTION_DAYS: ${STORAGE_UPLOAD_RETENTION_DAYS:-3}
   STORAGE_FRAME_RETENTION_DAYS: ${STORAGE_FRAME_RETENTION_DAYS:-1}
   STORAGE_EVIDENCE_RETENTION_DAYS: ${STORAGE_EVIDENCE_RETENTION_DAYS:-180}
@@ -138,6 +148,22 @@ services:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-audit}:${POSTGRES_PASSWORD:-audit}@postgres:5432/${POSTGRES_DB:-video_audit}
       REDIS_URL: redis://redis:6379/0
       MILVUS_URI: http://milvus-standalone:19530
+    volumes: ["${DATA_DIR_HOST:-./data}:/data/video-audit"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      init-milvus: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  audio-worker:
+    profiles: ["app"]
+    build: .
+    command: ["rq", "worker", "audio_queue"]
+    environment:
+      <<: *runtime-environment
+      DATA_DIR: /data/video-audit
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-audit}:${POSTGRES_PASSWORD:-audit}@postgres:5432/${POSTGRES_DB:-video_audit}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_URI: http://milvus-standalone:19530
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-CHANGE_ME_API_KEY}
     volumes: ["${DATA_DIR_HOST:-./data}:/data/video-audit"]
     depends_on:
       migrate: {condition: service_completed_successfully}

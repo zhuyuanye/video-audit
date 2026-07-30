@@ -21,6 +21,9 @@ def test_metadata_idempotency_and_foreign_keys() -> None:
     assert any(c.name == "uq_audit_hit_frame_milvus" for c in Base.metadata.tables["audit_hit"].constraints)
     assert any(c.name == "uq_knowledge_frame_source_frame" for c in Base.metadata.tables["knowledge_frame"].constraints)
     assert any(c.name == "uq_manual_review_video" for c in Base.metadata.tables["manual_review"].constraints)
+    assert "audit_audio" in Base.metadata.tables
+    assert any(c.name == "uq_audit_audio_video" for c in Base.metadata.tables["audit_audio"].constraints)
+    assert "audio_call_log" in Base.metadata.tables
     assert isinstance(Base.metadata.tables["audit_hit"].c.milvus_id.type, BigInteger)
     assert Base.metadata.tables["audit_result"].c.task_id.foreign_keys
     assert "reviewed_risk" in Base.metadata.tables["manual_review"].c
@@ -51,6 +54,22 @@ def test_qwen_official_env_names(monkeypatch) -> None:
     assert (settings.qwen_maximum_retries, settings.qwen_maximum_concurrency,
             settings.qwen_maximum_images, settings.qwen_maximum_output_tokens) == (9, 8, 2, 700)
     assert "ViT-B-32" in settings.clip_model_version and "dim512" in settings.clip_model_version
+
+
+def test_audio_env_names(monkeypatch) -> None:
+    monkeypatch.setenv("AUDIO_ASR_PROVIDER", "qwen_asr")
+    monkeypatch.setenv("AUDIO_ASR_MAX_RETRIES", "5")
+    settings = Settings(_env_file=None)
+    assert settings.audio_asr_provider == "qwen_asr"
+    assert settings.audio_asr_maximum_retries == 5
+    assert settings.resolved_audio_asr_base_url == settings.qwen_base_url
+
+
+def test_audio_review_defaults_to_qwen_asr() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.audio_review_enabled is True
+    assert settings.audio_required is True
+    assert settings.audio_asr_provider == "qwen_asr"
 
 
 def test_log_contract_and_sensitive_substrings() -> None:

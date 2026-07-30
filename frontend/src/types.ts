@@ -12,6 +12,7 @@ export type TaskStatus =
   | "embedding"
   | "searching"
   | "aggregating"
+  | "audio_reviewing"
   | "reviewing"
   | "completed"
   | "failed"
@@ -19,6 +20,7 @@ export type TaskStatus =
 
 export type DecisionSource =
   | "vector_rule"
+  | "audio_rule"
   | "qwen_vl"
   | "manual_review"
   | "system_fallback"
@@ -87,10 +89,32 @@ export interface AggregationLabel {
 }
 
 export interface TaskStep {
-  name: TaskStatus;
+  name: TaskStatus | "audio_review";
   label: string;
   state: "done" | "current" | "waiting" | "failed";
   durationSeconds?: number;
+}
+
+export interface AudioEvidenceSegment {
+  start: number | null;
+  end: number | null;
+  text: string;
+  label: RiskLabel | null;
+  keyword: string | null;
+}
+
+export interface AudioResult {
+  status: string;
+  provider: string;
+  model: string;
+  language: string | null;
+  transcript: string;
+  risk: boolean | null;
+  label: RiskLabel | null;
+  reason: string;
+  confidence: number | null;
+  needHumanReview: boolean;
+  evidenceSegments: AudioEvidenceSegment[];
 }
 
 export interface AuditDetail {
@@ -125,6 +149,7 @@ export interface AuditDetail {
     confidence: number;
     evidence: string[];
   };
+  audioResult: AudioResult | null;
   evidenceFrames: EvidenceFrame[];
   similarCases: SimilarCase[];
   aggregation: AggregationLabel[];
@@ -203,6 +228,16 @@ export interface SystemConfig {
     maxConcurrency: number;
     maxImages: number;
     forceQwenReview: boolean;
+  };
+  audio: {
+    enabled: boolean;
+    required: boolean;
+    asrProvider: string;
+    asrModel: string;
+    timeoutSeconds: number;
+    maxRetries: number;
+    sampleRate: number;
+    channels: number;
   };
   labels: RiskLabel[];
   health: SystemHealth[];

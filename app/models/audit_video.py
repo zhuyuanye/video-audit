@@ -44,3 +44,4 @@ class AuditVideo(Base):
     tasks = relationship("AuditTask", back_populates="video")
     frames = relationship("AuditFrame", back_populates="video")
     result = relationship("AuditResult", back_populates="video", uselist=False)
+    audio = relationship("AuditAudio", back_populates="video", uselist=False)

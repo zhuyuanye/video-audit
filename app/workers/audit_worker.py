@@ -15,7 +15,7 @@ from typing import Any, Iterator
 from app.config import get_settings
 from app.dependencies import get_db, get_redis
 from app.models.audit_task import TaskStatus
-from app.repositories import frame_repository, result_repository, task_repository, video_repository
+from app.repositories import audio_repository, frame_repository, result_repository, task_repository, video_repository
 from app.utils.process_utils import detach_stdin
 
 
@@ -63,6 +63,17 @@ def _enqueue_qwen(redis_client: Any, task_id: str) -> None:
     from rq import Queue
     from app.workers.qwen_worker import process_qwen_review
     Queue("qwen_queue", connection=redis_client).enqueue(process_qwen_review, task_id)
+
+
+def _enqueue_audio(redis_client: Any, task_id: str) -> None:
+    from rq import Queue
+    from app.workers.audio_worker import process_audio_review
+    Queue("audio_queue", connection=redis_client).enqueue(process_audio_review, task_id)
+
+
+def _step_terminal(session: Any, task_id: str, step: str) -> bool:
+    log = task_repository.get_step_log(session, task_id, step)
+    return log is not None and log.status in {"completed", "skipped"}
 
 
 def _similar_cases(frame_hits: dict[int, list[Any]]) -> list[dict[str, Any]]:
@@ -135,6 +146,24 @@ def _dispatch_qwen_step(session: Any, redis_client: Any, task_id: str, claim: An
                                   detail={"error": "enqueue failed"})
         task_repository.update_status(session, task_id, TaskStatus.failed,
                                       current_step="qwen_dispatch", error_message="Qwen enqueue failed")
+        session.commit()
+        return False
+
+
+def _dispatch_audio_step(session: Any, redis_client: Any, task_id: str, claim: Any) -> bool:
+    """Dispatch audio review exactly once; failed dispatch remains retryable."""
+    if not claim.claimed:
+        return False
+    try:
+        _enqueue_audio(redis_client, task_id)
+        task_repository.complete_step(session, task_id, "audio_dispatch")
+        session.commit()
+        return True
+    except Exception:
+        task_repository.fail_step(session, task_id, "audio_dispatch",
+                                  detail={"error": "enqueue failed"})
+        task_repository.update_status(session, task_id, TaskStatus.failed,
+                                      current_step="audio_dispatch", error_message="Audio enqueue failed")
         session.commit()
         return False
 
@@ -323,6 +352,29 @@ def process_audit_task(task_id: str) -> None:
                 task_repository.complete_step(session, task_id, "qwen_input")
                 session.commit()
 
+            # audio review: extracted/transcribed in an isolated queue, then
+            # this audit job is re-enqueued to continue the final decision.
+            audio_needed = bool(video.has_audio and settings.audio_review_enabled)
+            if not audio_needed:
+                audio_claim = task_repository.start_step(
+                    session, task_id, "audio_review", {"reason": "not required"}
+                )
+                if audio_claim.claimed:
+                    task_repository.skip_step(session, task_id, "audio_review", {"reason": "not required"})
+                    session.commit()
+            elif not _step_terminal(session, task_id, "audio_review"):
+                dispatch = task_repository.start_step(session, task_id, "audio_dispatch")
+                if dispatch.claimed:
+                    task_repository.update_status(
+                        session, task_id, TaskStatus.audio_reviewing, current_step="audio_review"
+                    )
+                    if not _dispatch_audio_step(session, redis_client, task_id, dispatch):
+                        return
+                session.commit()
+                return
+            audio_result = audio_repository.get_by_video_id(session, video.video_id)
+            audio_failed = bool(audio_result is not None and audio_result.status == "failed")
+
             # reviewing: this worker only decides whether to enqueue Qwen.
             claim = task_repository.start_step(session, task_id, "reviewing")
             if not claim.claimed:
@@ -354,6 +406,8 @@ def process_audit_task(task_id: str) -> None:
                 task_repository.skip_step(session, task_id, "qwen_dispatch", {"reason": "not required"})
             from app.services.decision_service import decide
             decision = decide(vector_rule=rule_candidate, valid_frame_count=len(frames),
+                              audio_result=audio_result, audio_failed=audio_failed,
+                              audio_required=settings.audio_required,
                               evidence_frames=persisted_evidence, similar_cases=persisted_cases)
             result_repository.upsert_result(session, video.video_id, task_id=task_id,
                 risk=decision.risk, label=decision.label, reason=decision.reason,

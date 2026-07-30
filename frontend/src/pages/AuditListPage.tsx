@@ -20,6 +20,7 @@ const statusLabels: Record<TaskStatus, string> = {
   embedding: "embedding",
   searching: "searching",
   aggregating: "aggregating",
+  audio_reviewing: "音频审核",
   reviewing: "reviewing",
   completed: "completed",
   failed: "failed",
@@ -34,9 +35,6 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
   const [labelFilter, setLabelFilter] = useState<"all" | RiskLabel>("all");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdTo, setCreatedTo] = useState("");
-  const [externalVideoId, setExternalVideoId] = useState("");
-  const [callbackUrl, setCallbackUrl] = useState("");
-  const [forceQwenReview, setForceQwenReview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -84,9 +82,7 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
     try {
       const result = await api.uploadAuditVideo({
         file,
-        externalVideoId,
-        callbackUrl,
-        forceQwenReview,
+        forceQwenReview: false,
       });
       setMessage(`已创建任务 ${result.taskId}，视频 ${result.videoId}`);
       await loadDashboard();
@@ -147,31 +143,6 @@ export function AuditListPage({ onNavigate, onSelectTask }: AuditListPageProps) 
         <MetricCard label="人工复核" value={summary.manualReview} note="低置信度或证据不足" />
         <MetricCard label="Qwen-VL 调用" value={summary.qwenCalls} note={`平均耗时 ${summary.qwenAverageLatencySeconds}s`} />
       </div>
-
-      <Card className="upload-result">
-        <div>
-          <h2>上传参数</h2>
-          <div className="inline-form-grid">
-            <label>
-              外部视频 ID
-              <input value={externalVideoId} onChange={(event) => setExternalVideoId(event.target.value)} placeholder="可选" />
-            </label>
-            <label>
-              回调 URL
-              <input value={callbackUrl} onChange={(event) => setCallbackUrl(event.target.value)} placeholder="https://..." />
-            </label>
-            <label className="checkbox-row">
-              <input checked={forceQwenReview} onChange={(event) => setForceQwenReview(event.target.checked)} type="checkbox" />
-              强制 Qwen-VL 复核
-            </label>
-          </div>
-        </div>
-        <code>
-          task_id: 立即返回
-          <br />
-          status: pending · 不等待 Worker 完成
-        </code>
-      </Card>
 
       <Card>
         <div className="filter-bar">

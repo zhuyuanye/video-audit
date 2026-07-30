@@ -28,6 +28,7 @@ class TaskStatus(str, Enum):
     embedding = "embedding"
     searching = "searching"
     aggregating = "aggregating"
+    audio_reviewing = "audio_reviewing"
     reviewing = "reviewing"
     completed = "completed"
     failed = "failed"
@@ -42,6 +43,7 @@ TASK_PROGRESS: dict[TaskStatus, int] = {
     TaskStatus.embedding: 45,
     TaskStatus.searching: 60,
     TaskStatus.aggregating: 75,
+    TaskStatus.audio_reviewing: 80,
     TaskStatus.reviewing: 85,
     TaskStatus.completed: 100,
     TaskStatus.failed: 0,

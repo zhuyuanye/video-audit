@@ -21,7 +21,7 @@ def clean_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     for key in _SETTINGS_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
     # 别名环境变量也清理
-    for alias in ("DATA_DIR", "STORAGE_DATA_DIR"):
+    for alias in ("DATA_DIR", "STORAGE_DATA_DIR", "AUDIO_ASR_MAX_RETRIES", "AUDIO_ASR_MAXIMUM_RETRIES"):
         monkeypatch.delenv(alias, raising=False)
     # 清空 lru_cache，避免返回被污染的旧实例
     get_settings.cache_clear()

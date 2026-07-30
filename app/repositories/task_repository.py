@@ -182,3 +182,9 @@ def is_step_completed(session: Session, task_id: str, step: str) -> bool:
         .limit(1)
     )
     return session.execute(stmt).first() is not None
+
+
+def get_step_log(session: Session, task_id: str, step: str) -> TaskStepLog | None:
+    """读取指定步骤日志。"""
+    stmt = select(TaskStepLog).where(TaskStepLog.task_id == task_id, TaskStepLog.step == step)
+    return session.execute(stmt).scalar_one_or_none()

@@ -14,6 +14,7 @@ from pathlib import Path
 # 数据目录下的子目录（文档 8.1）
 SUBDIRS: tuple[str, ...] = (
     "uploads",
+    "audio",
     "frames",
     "evidence",
     "knowledge",

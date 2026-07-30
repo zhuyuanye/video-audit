@@ -561,6 +561,27 @@ textarea {
   font-weight: 800;
 }
 
+.audio-score {
+  color: var(--processing);
+}
+
+.audio-transcript {
+  max-height: 112px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  padding: 10px 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.audio-segments {
+  margin-top: 10px;
+}
+
 .qwen-box {
   display: grid;
   gap: 4px;

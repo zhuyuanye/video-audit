@@ -247,16 +247,26 @@ def test_system_config_draft_and_yaml(tmp_path):
         qwen_maximum_concurrency=5,
         qwen_maximum_images=3,
         force_qwen_review=False,
+        audio_review_enabled=True,
+        audio_required=False,
+        audio_asr_provider="disabled",
+        audio_asr_model="qwen3-asr-flash",
+        audio_asr_timeout_seconds=60,
+        audio_asr_maximum_retries=3,
+        audio_sample_rate=16000,
+        audio_channels=1,
         risk_labels=["夸大宣传", "违背社会良好风尚", "无科学事实依据", "性感低俗", "暴恐", "正常"],
     )
     app.dependency_overrides[get_settings_dep] = lambda: settings
     payload = client.get("/api/v1/system/config").json()
     payload["vector_search"]["top_k"] = 7
     payload["qwen"]["prompt_version"] = "risk-review-v2"
+    payload["audio"]["required"] = True
     save = client.put("/api/v1/system/config/draft", json=payload)
     assert save.status_code == 200
     refreshed = client.get("/api/v1/system/config").json()
     assert refreshed["vector_search"]["top_k"] == 7
+    assert refreshed["audio"]["required"] is True
     yaml_text = client.get("/api/v1/system/config/yaml").text
     assert "prompt_version: \"risk-review-v2\"" in yaml_text
     app.dependency_overrides.clear()

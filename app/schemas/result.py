@@ -27,6 +27,32 @@ class SimilarCase(BaseModel):
     reason: str | None = None
 
 
+class AudioEvidenceSegment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    start: float | None = Field(default=None, ge=0)
+    end: float | None = Field(default=None, ge=0)
+    text: str | None = None
+    label: str | None = None
+    keyword: str | None = None
+
+
+class AudioResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    status: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    language: str | None = None
+    transcript: str | None = None
+    risk: bool | None = None
+    label: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    need_human_review: bool = False
+    evidence_segments: list[AudioEvidenceSegment] | None = None
+
+
 class AuditResultResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -44,4 +70,5 @@ class AuditResultResponse(BaseModel):
     candidate_label: str | None = None
     evidence_frames: list[Evidence] | None = None
     similar_cases: list[SimilarCase] | None = None
+    audio_result: AudioResult | None = None
     created_at: datetime | None = None

@@ -82,6 +82,30 @@ class QwenResultSummary(BaseModel):
     retry_count: int | None = Field(default=None, ge=0)
 
 
+class AudioEvidenceSegmentSummary(BaseModel):
+    start: float | None = Field(default=None, ge=0)
+    end: float | None = Field(default=None, ge=0)
+    text: str | None = None
+    label: str | None = None
+    keyword: str | None = None
+
+
+class AudioResultSummary(BaseModel):
+    enabled: bool = True
+    status: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    language: str | None = None
+    transcript: str | None = None
+    risk: bool | None = None
+    label: str | None = None
+    reason: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    need_human_review: bool = False
+    evidence_segments: list[AudioEvidenceSegmentSummary] = Field(default_factory=list)
+
+
 class EvidenceFrameDetail(BaseModel):
     frame_id: int | str
     frame_index: int | None = None
@@ -117,6 +141,7 @@ class AuditTaskDetailResponse(BaseModel):
     video: AuditVideoMetadata
     final_result: FinalResultSnapshot | None = None
     qwen_result: QwenResultSummary | None = None
+    audio_result: AudioResultSummary | None = None
     evidence_frames: list[EvidenceFrameDetail] = Field(default_factory=list)
     similar_cases: list[SimilarCaseDetail] = Field(default_factory=list)
     aggregation: list[AggregationLabelItem] = Field(default_factory=list)
@@ -166,11 +191,23 @@ class QwenConfigSnapshot(BaseModel):
     force_qwen_review: bool
 
 
+class AudioConfigSnapshot(BaseModel):
+    enabled: bool
+    required: bool
+    asr_provider: str
+    asr_model: str
+    timeout_seconds: int
+    max_retries: int
+    sample_rate: int
+    channels: int
+
+
 class SystemConfigSnapshot(BaseModel):
     video: VideoConfigSnapshot
     frames: FrameConfigSnapshot
     vector_search: VectorSearchConfigSnapshot
     qwen: QwenConfigSnapshot
+    audio: AudioConfigSnapshot
     labels: list[str]
     health: list[SystemHealthItem]
     draft_saved_at: datetime | None = None
